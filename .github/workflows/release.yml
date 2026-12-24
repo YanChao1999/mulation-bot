@@ -55,7 +55,7 @@ jobs:
           body: |
             Prebuilt **Linux x86_64** install tree (bin + plugin + runtime + CMake module).
 
-            Requires **Clang/LLVM 18** on the host (Ubuntu 24.04: `clang-18 llvm-18`).
+            Requires **Clang/LLVM 18+** on the host (plugin ABI must match the Clang major). Prebuilt plugin is LLVM 18; `install.sh` rebuilds for other majors when `llvm-*-dev` is installed.
 
             **One command:**
 

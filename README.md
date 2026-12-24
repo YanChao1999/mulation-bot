@@ -79,7 +79,7 @@ tar xf mulation-bot-*-linux-x86_64.tar.gz
 sudo cp -a mulation-bot-*/bin/* /usr/local/bin/
 sudo cp -a mulation-bot-*/lib/* /usr/local/lib/
 sudo cp -a mulation-bot-*/include/mulation /usr/local/include/
-sudo apt install clang-18 llvm-18   # pass plugin needs LLVM 18
+sudo apt install clang llvm-dev   # pass plugin needs Clang/LLVM 18+ matching the host clang
 ```
 
 Or build from source:
@@ -127,10 +127,10 @@ embed a `mulation_mutants` section (or pass `--binary` / `--discover-cmd`).
 
 ## Build & verify
 
-**Supported today:** Linux + Clang/LLVM 18. Not GCC/MSVC instrumentation yet.
+**Supported today:** Linux + Clang/LLVM 18–23 (newer when the pass-plugin ABI still matches). The plugin must be built against the same LLVM major as the Clang that loads it. Prebuilt releases ship an LLVM 18 plugin; `install.sh` rebuilds for another host Clang when `llvm-*-dev` is present. Not GCC/MSVC instrumentation yet.
 
 ```bash
-sudo apt install clang-18 llvm-18-dev   # plugin build
+sudo apt install clang llvm-dev   # plugin build; or clang-18 llvm-18-dev
 # optional: clang-format-18 clang-tidy-18
 
 make                 # plugin, runtime, mulation / mulation-run
@@ -222,7 +222,7 @@ See [docs/weak-to-strong.md](docs/weak-to-strong.md) for turning survivors into 
 ## Limitations (why you might not use this yet)
 
 - **Clang plugin required** — not a true Valgrind-style DBI; SUT must rebuild with `-fpass-plugin`.
-- **Linux + LLVM 18** — other toolchains are out of scope for now.
+- **Linux + Clang/LLVM 18–23+** — plugin ABI must match the host Clang major; GCC/MSVC are out of scope.
 - **Signal noise** — equivalent mutants (behavior-preserving edits) inflate “survived”; treat the score as a guide, not absolute truth.
 - **Cost** — without `--git-diff` / coverage filtering, large suites get expensive.
 - **Empty hitlog fails closed** — if coverage cannot flush `MULATION_HITLOG` (`_exit` / skipped `atexit`), the run errors unless `--allow-empty-coverage` or `--no-coverage`.

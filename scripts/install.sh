@@ -92,10 +92,41 @@ if [ -d "$stage/include/mulation" ]; then
     mkdir -p "$PREFIX/include"
     cp -a "$stage/include/mulation" "$PREFIX/include/"
 fi
+if [ -d "$stage/share/mulation" ]; then
+    mkdir -p "$PREFIX/share"
+    cp -a "$stage/share/mulation" "$PREFIX/share/"
+fi
 
-if ! command -v clang++-18 >/dev/null 2>&1 && ! command -v clang-18 >/dev/null 2>&1; then
-    echo "warning: clang-18 not found on PATH — the pass plugin needs LLVM 18 at runtime"
-    echo "  Ubuntu 24.04: sudo apt install clang-18 llvm-18"
+clang_major() {
+    cc=$1
+    command -v "$cc" >/dev/null 2>&1 || return 1
+    "$cc" --version 2>/dev/null | head -n 1 |
+        sed -n 's/.*clang version \([0-9][0-9]*\).*/\1/p; s/.*version \([0-9][0-9]*\)\..*/\1/p' |
+        head -n 1
+}
+
+host_major=
+for cc in "${CXX:-}" clang++ clang++; do
+    [ -n "$cc" ] || continue
+    host_major=$(clang_major "$cc" || true)
+    [ -n "$host_major" ] && break
+done
+built_major=$(cat "$PREFIX/lib/mulation_plugin.llvm" 2>/dev/null || true)
+
+if [ -n "$host_major" ] && [ -n "$built_major" ] && [ "$host_major" != "$built_major" ]; then
+    echo "mulation install: host Clang ${host_major} != prebuilt plugin LLVM ${built_major}"
+    rebuild=$PREFIX/share/mulation/rebuild-plugin.sh
+    if [ -x "$rebuild" ] || [ -f "$rebuild" ]; then
+        if PREFIX="$PREFIX" sh "$rebuild"; then
+            echo "mulation install: rebuilt plugin for LLVM ${host_major}"
+        else
+            echo "warning: could not rebuild plugin for Clang ${host_major}" >&2
+            echo "  install llvm-${host_major}-dev (or llvm-dev) and re-run, or set CXX=clang++-${built_major}" >&2
+        fi
+    fi
+elif [ -z "$host_major" ]; then
+    echo "warning: Clang not found on PATH — the pass plugin needs Clang/LLVM 18+ at runtime"
+    echo "  Ubuntu: sudo apt install clang llvm-dev"
 fi
 
 case ":${PATH}:" in

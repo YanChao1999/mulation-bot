@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build a relocatable install tree and tarball for GitHub Releases.
-# Requires a prior `make all` (or builds it). Host must provide LLVM 18 at runtime.
+# Requires a prior `make all` (or builds it). Host Clang must match the plugin LLVM.
 set -eu
 root=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
 cd "$root"
@@ -33,19 +33,34 @@ make all
 make install PREFIX="$root/$STAGE"
 
 cp -f README.md LICENSE "$STAGE/"
+mkdir -p "$STAGE/share/mulation/plugin" "$STAGE/include/mulation"
+cp -f plugin/MulationPass.cpp "$STAGE/share/mulation/plugin/MulationPass.cpp"
+cp -f include/mulation/mute_lines.hpp "$STAGE/include/mulation/mute_lines.hpp"
+cp -f scripts/detect-llvm.sh scripts/rebuild-plugin.sh "$STAGE/share/mulation/"
+chmod +x "$STAGE/share/mulation/detect-llvm.sh" "$STAGE/share/mulation/rebuild-plugin.sh"
+if [ -f build/mulation_plugin.llvm ]; then
+    cp -f build/mulation_plugin.llvm "$STAGE/lib/mulation_plugin.llvm"
+fi
+if ls build/libmulation_plugin-*.so >/dev/null 2>&1; then
+    cp -f build/libmulation_plugin-*.so "$STAGE/lib/"
+fi
+LLVM_BUILT=$(cat "$STAGE/lib/mulation_plugin.llvm" 2>/dev/null || echo 18)
 cat >"$STAGE/INSTALL.txt" <<EOF
 mulation-bot ${VERSION} (${OS}-${ARCH})
 
 Layout:
   bin/mulation, bin/mulation-run
-  lib/libmulation_plugin.so, lib/libmulation_runtime.a
+  lib/libmulation_plugin.so, lib/libmulation_plugin-${LLVM_BUILT}.so, lib/libmulation_runtime.a
   include/mulation/mulation.h
   lib/cmake/Mulation/Mulation.cmake
+  share/mulation/  (plugin sources; install.sh rebuilds when host Clang != ${LLVM_BUILT})
 
 Requirements:
   - Linux
-  - Clang/LLVM 18 development libraries at runtime for the pass plugin
-    (e.g. Ubuntu 24.04: sudo apt install clang-18 llvm-18)
+  - Clang/LLVM 18 or newer (plugin ABI must match the Clang that loads it)
+  - Prebuilt plugin in this tarball: LLVM ${LLVM_BUILT}
+  - Other Clang majors: install matching llvm-*-dev; install.sh rebuilds the plugin
+    (e.g. Ubuntu: sudo apt install clang llvm-dev)
 
 Install (one command):
   curl -fsSL https://github.com/YanChao1999/mulation-bot/releases/download/v${VERSION}/install.sh | sh

@@ -12,11 +12,22 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 set(LLVM_CONFIG "" CACHE FILEPATH "llvm-config executable")
 if(NOT LLVM_CONFIG)
-  find_program(LLVM_CONFIG NAMES llvm-config-18 llvm-config HINTS /usr/lib/llvm-18/bin)
+  execute_process(
+    COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/scripts/detect-llvm.sh"
+    OUTPUT_VARIABLE LLVM_CONFIG
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+    RESULT_VARIABLE _mulation_llvm_detect)
+  if(NOT _mulation_llvm_detect EQUAL 0)
+    set(LLVM_CONFIG "")
+  endif()
 endif()
 if(NOT LLVM_CONFIG)
-  message(FATAL_ERROR "llvm-config not found (need LLVM 18 headers to build the pass plugin)")
+  message(FATAL_ERROR "llvm-config not found (need LLVM 18+ headers matching the Clang that will load the pass plugin)")
 endif()
+execute_process(COMMAND ${LLVM_CONFIG} --version OUTPUT_VARIABLE LLVM_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE)
+string(REGEX MATCH "^[0-9]+" LLVM_VERSION_MAJOR "${LLVM_VERSION}")
+message(STATUS "mulation: using ${LLVM_CONFIG} (LLVM ${LLVM_VERSION})")
 
 execute_process(COMMAND ${LLVM_CONFIG} --cxxflags OUTPUT_VARIABLE LLVM_CXXFLAGS OUTPUT_STRIP_TRAILING_WHITESPACE)
 execute_process(COMMAND ${LLVM_CONFIG} --includedir OUTPUT_VARIABLE LLVM_INCLUDEDIR OUTPUT_STRIP_TRAILING_WHITESPACE)
@@ -71,6 +82,19 @@ install(TARGETS mulation_runtime ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(TARGETS mulation-run mulation RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY include/mulation DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(FILES cmake/Mulation.cmake DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Mulation)
+install(FILES plugin/MulationPass.cpp DESTINATION share/mulation/plugin)
+install(PROGRAMS scripts/detect-llvm.sh scripts/rebuild-plugin.sh DESTINATION share/mulation)
+if(LLVM_VERSION_MAJOR)
+  add_custom_command(TARGET mulation_plugin POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy
+            $<TARGET_FILE:mulation_plugin>
+            $<TARGET_FILE_DIR:mulation_plugin>/libmulation_plugin-${LLVM_VERSION_MAJOR}.so
+    COMMAND sh -c "printf '%s\\n' '${LLVM_VERSION_MAJOR}' > '$<TARGET_FILE_DIR:mulation_plugin>/mulation_plugin.llvm'")
+  install(FILES $<TARGET_FILE_DIR:mulation_plugin>/libmulation_plugin-${LLVM_VERSION_MAJOR}.so
+          DESTINATION ${CMAKE_INSTALL_LIBDIR})
+  install(FILES $<TARGET_FILE_DIR:mulation_plugin>/mulation_plugin.llvm
+          DESTINATION ${CMAKE_INSTALL_LIBDIR})
+endif()
 
 set(MULATION_PLUGIN_PATH "$<TARGET_FILE:mulation_plugin>" CACHE INTERNAL "")
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/Mulation.cmake)

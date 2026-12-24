@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -60,14 +61,61 @@ bool file_exists(const std::string &p) {
     return access(p.c_str(), F_OK) == 0;
 }
 
-std::string find_plugin(const std::string &self) {
+int compiler_major(const std::string &compiler) {
+    std::string cmd = compiler + " --version 2>/dev/null";
+    FILE *fp = popen(cmd.c_str(), "r");
+    if (!fp) {
+        return 0;
+    }
+    char buf[256];
+    std::string out;
+    while (fgets(buf, sizeof(buf), fp)) {
+        out += buf;
+        if (out.find('\n') != std::string::npos) {
+            break;
+        }
+    }
+    pclose(fp);
+    if (out.find("clang") == std::string::npos && out.find("Clang") == std::string::npos) {
+        return 0;
+    }
+    const char *keys[] = {"clang version ", "version "};
+    for (const char *key : keys) {
+        auto pos = out.find(key);
+        if (pos == std::string::npos) {
+            continue;
+        }
+        pos += std::strlen(key);
+        int n = 0;
+        bool any = false;
+        while (pos < out.size() && out[pos] >= '0' && out[pos] <= '9') {
+            any = true;
+            n = n * 10 + (out[pos] - '0');
+            ++pos;
+        }
+        if (any) {
+            return n;
+        }
+    }
+    return 0;
+}
+
+std::string find_plugin(const std::string &self, int major) {
     if (const char *e = getenv("MULATION_PLUGIN")) {
         return e;
     }
     std::string dir = dirname_of(self);
-    const char *cands[] = {"libmulation_plugin.so", "../lib/libmulation_plugin.so",
-                           "../plugin/libmulation_plugin.so"};
-    for (const char *c : cands) {
+    std::vector<std::string> cands;
+    if (major > 0) {
+        const std::string ver = "libmulation_plugin-" + std::to_string(major) + ".so";
+        cands.push_back(ver);
+        cands.push_back("../lib/" + ver);
+        cands.push_back("../plugin/" + ver);
+    }
+    cands.push_back("libmulation_plugin.so");
+    cands.push_back("../lib/libmulation_plugin.so");
+    cands.push_back("../plugin/libmulation_plugin.so");
+    for (const std::string &c : cands) {
         std::string p = join(dir, c);
         if (file_exists(p)) {
             return p;
@@ -93,7 +141,7 @@ std::string find_runtime(const std::string &self) {
 
 int run_wrapper(const std::string &self, const std::string &compiler,
                 std::vector<std::string> args) {
-    std::string plugin = find_plugin(self);
+    std::string plugin = find_plugin(self, compiler_major(compiler));
     std::string runtime = find_runtime(self);
     bool compile_only = false;
     bool is_link = true;

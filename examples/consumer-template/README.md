@@ -7,7 +7,7 @@ Copy-paste mutation gate for a C++ repo that already uses gtest / CTest / doctes
 ```bash
 curl -fsSL https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
-sudo apt install clang-18 llvm-18-dev   # pass plugin needs LLVM 18
+sudo apt install clang llvm-dev   # pass plugin needs Clang/LLVM 18+ matching the host clang
 ```
 
 ## 2. Build the SUT with instrumentation

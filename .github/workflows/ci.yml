@@ -25,26 +25,28 @@ jobs:
           CI: true
 
   test:
-    name: unit tests and mutation (example + self)
+    name: unit tests and mutation (LLVM ${{ matrix.llvm }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        llvm: [18, 19, 20, 21, 22, 23]
     steps:
       - uses: actions/checkout@v4
-      - name: Install build deps
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y clang-18 llvm-18-dev
+      - name: Install Clang/LLVM ${{ matrix.llvm }}
+        run: sh scripts/ci-install-llvm.sh ${{ matrix.llvm }}
       - name: Build, test, mutation example
         run: make test
         env:
-          CXX: clang++-18
-          CC: clang-18
-          LLVM_CONFIG: /usr/lib/llvm-18/bin/llvm-config
+          CXX: clang++-${{ matrix.llvm }}
+          CC: clang-${{ matrix.llvm }}
+          LLVM_CONFIG: /usr/lib/llvm-${{ matrix.llvm }}/bin/llvm-config
       - name: Install smoke (PATH layout + wrapper compile)
         run: make install-smoke
         env:
-          CXX: clang++-18
-          CC: clang-18
-          LLVM_CONFIG: /usr/lib/llvm-18/bin/llvm-config
+          CXX: clang++-${{ matrix.llvm }}
+          CC: clang-${{ matrix.llvm }}
+          LLVM_CONFIG: /usr/lib/llvm-${{ matrix.llvm }}/bin/llvm-config
 
   package:
     name: package tarball (release dry-run)

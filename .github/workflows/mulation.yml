@@ -95,10 +95,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install Clang 18 (host needs LLVM for the pass plugin)
+      - name: Install Clang (host needs LLVM matching the pass plugin)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y clang-18 llvm-18 jq
+          sudo apt-get install -y clang-18 llvm-18 llvm-18-dev jq
 
       - name: Install mulation from release
         env:

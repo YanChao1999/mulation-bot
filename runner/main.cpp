@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -61,21 +60,89 @@ bool file_exists(const std::string &p) {
     return access(p.c_str(), F_OK) == 0;
 }
 
-int compiler_major(const std::string &compiler) {
-    std::string cmd = compiler + " --version 2>/dev/null";
-    FILE *fp = popen(cmd.c_str(), "r");
-    if (!fp) {
-        return 0;
+std::vector<std::string> split_cmd(const std::string &s) {
+    std::vector<std::string> out;
+    std::string cur;
+    for (char c : s) {
+        if (c == ' ' || c == '\t') {
+            if (!cur.empty()) {
+                out.push_back(cur);
+                cur.clear();
+            }
+            continue;
+        }
+        cur.push_back(c);
     }
-    char buf[256];
-    std::string out;
-    while (fgets(buf, sizeof(buf), fp)) {
-        out += buf;
-        if (out.find('\n') != std::string::npos) {
+    if (!cur.empty()) {
+        out.push_back(cur);
+    }
+    return out;
+}
+
+bool is_mulation_wrapper(const std::string &argv0) {
+    const std::string base = basename_of(argv0);
+    return base == "mulation" || base == "mulation-run";
+}
+
+bool is_c_alias(const std::string &alias) {
+    const std::string base = basename_of(alias);
+    return base == "cc" || base == "clang" || base == "gcc";
+}
+
+bool on_path(const std::string &exe) {
+    if (exe.find('/') != std::string::npos) {
+        return access(exe.c_str(), X_OK) == 0;
+    }
+    const char *path = getenv("PATH");
+    if (!path) {
+        return false;
+    }
+    std::string p(path);
+    std::size_t start = 0;
+    while (start <= p.size()) {
+        std::size_t end = p.find(':', start);
+        if (end == std::string::npos) {
+            end = p.size();
+        }
+        std::string dir = p.substr(start, end - start);
+        if (dir.empty()) {
+            dir = ".";
+        }
+        if (access(join(dir, exe).c_str(), X_OK) == 0) {
+            return true;
+        }
+        if (end == p.size()) {
             break;
         }
+        start = end + 1;
     }
-    pclose(fp);
+    return false;
+}
+
+std::string default_clang(bool c_mode) {
+    const char *plain = c_mode ? "clang" : "clang++";
+    if (on_path(plain)) {
+        return plain;
+    }
+    for (int n = 23; n >= 18; --n) {
+        std::string cand = std::string(plain) + "-" + std::to_string(n);
+        if (on_path(cand)) {
+            return cand;
+        }
+    }
+    return plain;
+}
+
+std::vector<std::string> compiler_argv(const std::string &compiler, const std::string &alias) {
+    std::vector<std::string> parts = split_cmd(compiler);
+    if (parts.empty() || is_mulation_wrapper(parts[0])) {
+        parts.clear();
+        parts.push_back(default_clang(is_c_alias(alias)));
+    }
+    return parts;
+}
+
+int parse_clang_major(const std::string &out) {
     if (out.find("clang") == std::string::npos && out.find("Clang") == std::string::npos) {
         return 0;
     }
@@ -100,26 +167,67 @@ int compiler_major(const std::string &compiler) {
     return 0;
 }
 
+int compiler_major(const std::vector<std::string> &compiler) {
+    if (compiler.empty()) {
+        return 0;
+    }
+    std::string out;
+    std::vector<std::string> argv = compiler;
+    argv.push_back("--version");
+    RunResult rr = run_command(argv, {}, 5000, &out);
+    if (rr.status != RunStatus::Pass && out.empty()) {
+        return 0;
+    }
+    return parse_clang_major(out);
+}
+
+std::string plugin_llvm_major(const std::string &plugin_path) {
+    std::ifstream in(join(dirname_of(plugin_path), "mulation_plugin.llvm"));
+    std::string line;
+    if (!in || !std::getline(in, line)) {
+        return "";
+    }
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) {
+        line.pop_back();
+    }
+    return line;
+}
+
 std::string find_plugin(const std::string &self, int major) {
     if (const char *e = getenv("MULATION_PLUGIN")) {
         return e;
     }
     std::string dir = dirname_of(self);
-    std::vector<std::string> cands;
+    std::vector<std::string> versioned;
     if (major > 0) {
         const std::string ver = "libmulation_plugin-" + std::to_string(major) + ".so";
-        cands.push_back(ver);
-        cands.push_back("../lib/" + ver);
-        cands.push_back("../plugin/" + ver);
+        versioned.push_back(ver);
+        versioned.push_back("../lib/" + ver);
+        versioned.push_back("../plugin/" + ver);
     }
-    cands.push_back("libmulation_plugin.so");
-    cands.push_back("../lib/libmulation_plugin.so");
-    cands.push_back("../plugin/libmulation_plugin.so");
-    for (const std::string &c : cands) {
+    for (const std::string &c : versioned) {
         std::string p = join(dir, c);
         if (file_exists(p)) {
             return p;
         }
+    }
+    const char *generic[] = {"libmulation_plugin.so", "../lib/libmulation_plugin.so",
+                             "../plugin/libmulation_plugin.so"};
+    for (const char *c : generic) {
+        std::string p = join(dir, c);
+        if (!file_exists(p)) {
+            continue;
+        }
+        if (major > 0) {
+            const std::string built = plugin_llvm_major(p);
+            if (!built.empty() && built != std::to_string(major)) {
+                std::cerr << "mulation: plugin LLVM " << built << " does not match Clang " << major
+                          << "\n  rebuild with matching llvm-" << major
+                          << "-dev, or set MULATION_PLUGIN to a compatible .so\n";
+                return "";
+            }
+        }
+        return p;
     }
     return join(dir, "libmulation_plugin.so");
 }
@@ -139,9 +247,13 @@ std::string find_runtime(const std::string &self) {
     return join(dir, "libmulation_runtime.a");
 }
 
-int run_wrapper(const std::string &self, const std::string &compiler,
+int run_wrapper(const std::string &self, const std::string &compiler, const std::string &alias,
                 std::vector<std::string> args) {
-    std::string plugin = find_plugin(self, compiler_major(compiler));
+    std::vector<std::string> compiler_cmd = compiler_argv(compiler, alias);
+    std::string plugin = find_plugin(self, compiler_major(compiler_cmd));
+    if (plugin.empty()) {
+        return 2;
+    }
     std::string runtime = find_runtime(self);
     bool compile_only = false;
     bool is_link = true;
@@ -151,8 +263,7 @@ int run_wrapper(const std::string &self, const std::string &compiler,
             is_link = false;
         }
     }
-    std::vector<std::string> cmd;
-    cmd.push_back(compiler);
+    std::vector<std::string> cmd = compiler_cmd;
     cmd.push_back("-g");
     cmd.push_back("-fpass-plugin=" + plugin);
     cmd.insert(cmd.end(), args.begin(), args.end());
@@ -166,7 +277,7 @@ int run_wrapper(const std::string &self, const std::string &compiler,
     }
     cargv.push_back(nullptr);
     execvp(cargv[0], cargv.data());
-    std::cerr << "mulation: failed to exec " << compiler << "\n";
+    std::cerr << "mulation: failed to exec " << compiler_cmd[0] << "\n";
     return 127;
 }
 
@@ -179,14 +290,20 @@ bool looks_like_compiler(const std::string &s) {
 std::string compiler_for(const std::string &alias) {
     if (alias == "c++" || alias == "clang++" || alias == "g++") {
         if (const char *e = getenv("CXX")) {
-            return e;
+            std::vector<std::string> parts = split_cmd(e);
+            if (!parts.empty() && !is_mulation_wrapper(parts[0])) {
+                return e;
+            }
         }
-        return "clang++";
+        return default_clang(false);
     }
     if (const char *e = getenv("CC")) {
-        return e;
+        std::vector<std::string> parts = split_cmd(e);
+        if (!parts.empty() && !is_mulation_wrapper(parts[0])) {
+            return e;
+        }
     }
-    return "clang";
+    return default_clang(true);
 }
 
 std::set<uint32_t> load_hitlog(const std::string &path) {
@@ -233,7 +350,7 @@ int main(int argc, char **argv) {
         for (int i = 2; i < argc; ++i) {
             rest.emplace_back(argv[i]);
         }
-        return run_wrapper(self, compiler_for(argv[1]), rest);
+        return run_wrapper(self, compiler_for(argv[1]), argv[1], rest);
     }
 
     ParseResult parsed = parse_args(argc, argv);

@@ -60,6 +60,7 @@ mulation --framework=custom --test-filter only_me -- ./my_harness
 One command (Linux x86_64, installs to `$HOME/.local`):
 
 ```bash
+sudo apt install clang llvm-dev   # matching Clang/LLVM before install.sh can rebuild the plugin
 # Prefer pinning so GitHub API rate limits cannot break resolve-latest:
 MULATION_VERSION=v0.0.6 sh -c 'curl -fsSL https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6/install.sh | sh'
 export PATH="$HOME/.local/bin:$PATH"
@@ -71,21 +72,26 @@ Pin a prefix (and always pass `MULATION_VERSION` into the `sh -c` so the install
 MULATION_VERSION=v0.0.6 PREFIX=$HOME/.local sh -c 'curl -fsSL https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6/install.sh | sh'
 ```
 
-Manual install from the release tarball:
+Manual install from the release tarball (prebuilt plugin is LLVM 18):
 
 ```bash
 # download mulation-bot-*-linux-x86_64.tar.gz from Releases, then:
+sudo apt install clang-18 llvm-18-dev
 tar xf mulation-bot-*-linux-x86_64.tar.gz
 sudo cp -a mulation-bot-*/bin/* /usr/local/bin/
 sudo cp -a mulation-bot-*/lib/* /usr/local/lib/
 sudo cp -a mulation-bot-*/include/mulation /usr/local/include/
-sudo apt install clang llvm-dev   # pass plugin needs Clang/LLVM 18+ matching the host clang
+# Other Clang majors: also copy share/ and rebuild before use.
+# sudo mkdir -p /usr/local/share && sudo cp -a mulation-bot-*/share/mulation /usr/local/share/
+# sudo apt install clang llvm-dev
+# sudo PREFIX=/usr/local sh /usr/local/share/mulation/rebuild-plugin.sh
 ```
 
 Or build from source:
 
 ```bash
-make && make install PREFIX=$HOME/.local
+sudo apt install clang llvm-dev make
+make CXX=clang++ CC=clang && make install PREFIX=$HOME/.local CXX=clang++ CC=clang
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
@@ -133,10 +139,10 @@ embed a `mulation_mutants` section (or pass `--binary` / `--discover-cmd`).
 sudo apt install clang llvm-dev   # plugin build; or clang-18 llvm-18-dev
 # optional: clang-format-18 clang-tidy-18
 
-make                 # plugin, runtime, mulation / mulation-run
-make test            # quiet: unit + runtime + mulation on example + self (runner lib)
-make install-smoke   # install to a temp prefix and check the wrapper finds assets
-make package         # dist/mulation-bot-*-linux-*.tar.gz (+ .sha256)
+make CXX=clang++ CC=clang                 # plugin, runtime, mulation / mulation-run
+make test CXX=clang++ CC=clang            # quiet: unit + runtime + mulation on example + self
+make install-smoke CXX=clang++ CC=clang   # install to a temp prefix and check the wrapper
+make package CXX=clang++ CC=clang         # dist/mulation-bot-*-linux-*.tar.gz (+ .sha256)
 make check           # test + format-check + tidy
 ```
 

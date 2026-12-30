@@ -12,8 +12,13 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 set(LLVM_CONFIG "" CACHE FILEPATH "llvm-config executable")
 if(NOT LLVM_CONFIG)
+  # Pass the configured compilers so detection follows -DCMAKE_CXX_COMPILER=...
   execute_process(
-    COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/scripts/detect-llvm.sh"
+    COMMAND ${CMAKE_COMMAND} -E env
+            "CXX=${CMAKE_CXX_COMPILER}"
+            "CC=${CMAKE_C_COMPILER}"
+            "LLVM_CONFIG="
+            sh "${CMAKE_CURRENT_SOURCE_DIR}/scripts/detect-llvm.sh"
     OUTPUT_VARIABLE LLVM_CONFIG
     OUTPUT_STRIP_TRAILING_WHITESPACE
     ERROR_QUIET

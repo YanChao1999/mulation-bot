@@ -19,6 +19,28 @@ detect=$SRC_ROOT/detect-llvm.sh
 LLVM_CONFIG=${LLVM_CONFIG:-$(sh "$detect")}
 major=$("$LLVM_CONFIG" --version | cut -d. -f1)
 
+# Refuse to rebuild against a different LLVM major than the host Clang.
+host_major=
+for cc in "${CXX:-}" "${CC:-}" clang++ clang; do
+    [ -n "$cc" ] || continue
+    # shellcheck disable=SC2086
+    set -- $cc
+    tok=${1:-}
+    case "$(basename "$tok")" in
+    mulation | mulation-run | "") continue ;;
+    esac
+    command -v "$tok" >/dev/null 2>&1 || continue
+    host_major=$("$tok" --version 2>/dev/null | head -n 1 |
+        sed -n 's/.*clang version \([0-9][0-9]*\).*/\1/p; s/.*version \([0-9][0-9]*\)\..*/\1/p' |
+        head -n 1)
+    [ -n "$host_major" ] && break
+done
+if [ -n "$host_major" ] && [ "$host_major" != "$major" ]; then
+    echo "rebuild-plugin: llvm-config is LLVM ${major} but host Clang is ${host_major}" >&2
+    echo "  install llvm-${host_major}-dev (or set LLVM_CONFIG to the matching llvm-config)" >&2
+    exit 1
+fi
+
 cxx=${PLUGIN_CXX:-}
 if [ -z "$cxx" ]; then
     if command -v "clang++-${major}" >/dev/null 2>&1; then

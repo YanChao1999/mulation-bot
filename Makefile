@@ -1,6 +1,12 @@
+# GNU Make sets builtin CXX=g++ / CC=cc; ?= does not override those defaults.
+# Set Clang defaults before llvm-config detection so the plugin matches the loader.
+ifeq ($(origin CXX),default)
+CXX := clang++
+endif
+ifeq ($(origin CC),default)
+CC := clang
+endif
 LLVM_CONFIG ?= $(shell sh scripts/detect-llvm.sh)
-CXX ?= clang++
-CC ?= clang
 BUILD ?= build
 PREFIX ?= /usr/local
 WARNFLAGS ?= -Wall -Wextra -Wpedantic
@@ -10,6 +16,7 @@ LLVM_MAJOR := $(shell $(LLVM_CONFIG) --version 2>/dev/null | cut -d. -f1)
 
 PLUGIN := $(BUILD)/libmulation_plugin.so
 PLUGIN_VER := $(BUILD)/libmulation_plugin-$(LLVM_MAJOR).so
+PLUGIN_STAMP := $(BUILD)/mulation_plugin.llvmconfig
 RUNTIME := $(BUILD)/libmulation_runtime.a
 RUNNER := $(BUILD)/mulation-run
 MULATION := $(BUILD)/mulation
@@ -42,14 +49,21 @@ SELF_TEST_SRC := tests/unit_main.cpp tests/catalog_test.cpp tests/diff_test.cpp 
 	tests/test_filter_test.cpp tests/mute_lines_test.cpp
 SELF_PLAIN_SRC := $(SELF_TEST_SRC)
 
-.PHONY: all example test lint tidy format format-check check clean install install-smoke package
+.PHONY: all example test lint tidy format format-check check clean install install-smoke package force
+
+force:
 
 all: $(PLUGIN) $(RUNTIME) $(RUNNER) $(MULATION)
 
 $(BUILD):
 	mkdir -p $(BUILD)
 
-$(PLUGIN): plugin/MulationPass.cpp include/mulation/mute_lines.hpp | $(BUILD)
+# Rewrite the stamp only when llvm-config / plugin compiler actually change.
+$(PLUGIN_STAMP): force | $(BUILD)
+	@printf '%s\n' '$(LLVM_CONFIG)|$(LLVM_MAJOR)|$(PLUGIN_CXX)' > $@.tmp
+	@if ! cmp -s $@.tmp $@; then mv $@.tmp $@; else rm -f $@.tmp; fi
+
+$(PLUGIN): plugin/MulationPass.cpp include/mulation/mute_lines.hpp $(PLUGIN_STAMP) | $(BUILD)
 	@test -n "$(LLVM_CONFIG)" || { echo "llvm-config not found (see scripts/detect-llvm.sh)"; exit 1; }
 	$(PLUGIN_CXX) -shared -fPIC $(PLUGIN_CXXFLAGS) -Iinclude $< -o $@ \
 		-L$(LLVM_LIBDIR) $(LLVM_LIBS) \
@@ -208,7 +222,11 @@ install: all
 	ln -sfn mulation-run $(DESTDIR)$(PREFIX)/bin/mulation
 	install -m 0755 $(PLUGIN) $(DESTDIR)$(PREFIX)/lib/libmulation_plugin.so
 	@if [ -n "$(LLVM_MAJOR)" ]; then \
-	  install -m 0755 $(PLUGIN) $(DESTDIR)$(PREFIX)/lib/libmulation_plugin-$(LLVM_MAJOR).so; \
+	  if [ -f "$(PLUGIN_VER)" ]; then \
+	    install -m 0755 $(PLUGIN_VER) $(DESTDIR)$(PREFIX)/lib/libmulation_plugin-$(LLVM_MAJOR).so; \
+	  else \
+	    install -m 0755 $(PLUGIN) $(DESTDIR)$(PREFIX)/lib/libmulation_plugin-$(LLVM_MAJOR).so; \
+	  fi; \
 	  printf '%s\n' "$(LLVM_MAJOR)" > $(DESTDIR)$(PREFIX)/lib/mulation_plugin.llvm; \
 	fi
 	install -m 0644 $(RUNTIME) $(DESTDIR)$(PREFIX)/lib/libmulation_runtime.a

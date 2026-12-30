@@ -5,9 +5,9 @@ Copy-paste mutation gate for a C++ repo that already uses gtest / CTest / doctes
 ## 1. One-time install on the runner (or locally)
 
 ```bash
+sudo apt install clang llvm-dev   # install matching Clang/LLVM before install.sh
 curl -fsSL https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
-sudo apt install clang llvm-dev   # pass plugin needs Clang/LLVM 18+ matching the host clang
 ```
 
 ## 2. Build the SUT with instrumentation

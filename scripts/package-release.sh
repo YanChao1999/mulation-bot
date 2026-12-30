@@ -28,9 +28,11 @@ STAGE="$DIST/$PKG_NAME"
 rm -rf "$STAGE"
 mkdir -p "$DIST"
 
+BUILD=${BUILD:-build}
+
 echo "== package: $PKG_NAME =="
-make all
-make install PREFIX="$root/$STAGE"
+make all BUILD="$BUILD"
+make install PREFIX="$root/$STAGE" BUILD="$BUILD"
 
 cp -f README.md LICENSE "$STAGE/"
 mkdir -p "$STAGE/share/mulation/plugin" "$STAGE/include/mulation"
@@ -38,11 +40,11 @@ cp -f plugin/MulationPass.cpp "$STAGE/share/mulation/plugin/MulationPass.cpp"
 cp -f include/mulation/mute_lines.hpp "$STAGE/include/mulation/mute_lines.hpp"
 cp -f scripts/detect-llvm.sh scripts/rebuild-plugin.sh "$STAGE/share/mulation/"
 chmod +x "$STAGE/share/mulation/detect-llvm.sh" "$STAGE/share/mulation/rebuild-plugin.sh"
-if [ -f build/mulation_plugin.llvm ]; then
-    cp -f build/mulation_plugin.llvm "$STAGE/lib/mulation_plugin.llvm"
+if [ -f "$BUILD/mulation_plugin.llvm" ]; then
+    cp -f "$BUILD/mulation_plugin.llvm" "$STAGE/lib/mulation_plugin.llvm"
 fi
-if ls build/libmulation_plugin-*.so >/dev/null 2>&1; then
-    cp -f build/libmulation_plugin-*.so "$STAGE/lib/"
+if ls "$BUILD"/libmulation_plugin-*.so >/dev/null 2>&1; then
+    cp -f "$BUILD"/libmulation_plugin-*.so "$STAGE/lib/"
 fi
 LLVM_BUILT=$(cat "$STAGE/lib/mulation_plugin.llvm" 2>/dev/null || echo 18)
 cat >"$STAGE/INSTALL.txt" <<EOF

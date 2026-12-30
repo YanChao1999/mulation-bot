@@ -97,8 +97,24 @@ if [ -d "$stage/share/mulation" ]; then
     cp -a "$stage/share/mulation" "$PREFIX/share/"
 fi
 
+first_token() {
+    # shellcheck disable=SC2086
+    set -- $1
+    printf '%s\n' "${1:-}"
+}
+
+is_wrapper() {
+    base=$(basename "$1")
+    case "$base" in
+    mulation | mulation-run) return 0 ;;
+    esac
+    return 1
+}
+
 clang_major() {
-    cc=$1
+    cc=$(first_token "$1")
+    [ -n "$cc" ] || return 1
+    is_wrapper "$cc" && return 1
     command -v "$cc" >/dev/null 2>&1 || return 1
     "$cc" --version 2>/dev/null | head -n 1 |
         sed -n 's/.*clang version \([0-9][0-9]*\).*/\1/p; s/.*version \([0-9][0-9]*\)\..*/\1/p' |
@@ -106,7 +122,7 @@ clang_major() {
 }
 
 host_major=
-for cc in "${CXX:-}" clang++ clang++; do
+for cc in "${CXX:-}" "${CC:-}" clang++ clang; do
     [ -n "$cc" ] || continue
     host_major=$(clang_major "$cc" || true)
     [ -n "$host_major" ] && break

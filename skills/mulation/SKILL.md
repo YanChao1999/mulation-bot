@@ -80,8 +80,8 @@ Default: **fail closed** if the coverage run is green but `MULATION_HITLOG` is e
 ```bash
 sudo apt install clang llvm-dev make   # Clang/LLVM 18+ ; plugin ABI must match host clang
 # optional pin: export LLVM_CONFIG=/usr/lib/llvm-18/bin/llvm-config
-make -j$(nproc)
-make test
+make -j$(nproc) CXX=clang++ CC=clang
+make test CXX=clang++ CC=clang
 ```
 
 `llvm-config --libs` must resolve (Ubuntu: `-lLLVM-18`).

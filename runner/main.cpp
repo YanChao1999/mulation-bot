@@ -133,11 +133,78 @@ std::string default_clang(bool c_mode) {
     return plain;
 }
 
-std::vector<std::string> compiler_argv(const std::string &compiler, const std::string &alias) {
+std::string installed_plugin_llvm_major(const std::string &self) {
+    const std::string dir = dirname_of(self);
+    for (const char *rel : {"../lib/mulation_plugin.llvm", "mulation_plugin.llvm"}) {
+        std::ifstream in(join(dir, rel));
+        std::string line;
+        if (in && std::getline(in, line)) {
+            while (!line.empty() &&
+                   (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) {
+                line.pop_back();
+            }
+            if (!line.empty()) {
+                return line;
+            }
+        }
+    }
+    return "";
+}
+
+std::string clang_for_plugin_major(const std::string &major, bool c_mode) {
+    if (major.empty()) {
+        return "";
+    }
+    const std::string cand = std::string(c_mode ? "clang-" : "clang++-") + major;
+    if (on_path(cand)) {
+        return cand;
+    }
+    return "";
+}
+
+std::string compiler_from_cc_env(bool c_mode) {
+    const char *cc = getenv("CC");
+    if (!cc) {
+        return "";
+    }
+    std::vector<std::string> parts = split_cmd(cc);
+    if (parts.empty() || is_mulation_wrapper(parts[0])) {
+        return "";
+    }
+    const std::string bin = parts[0];
+    const std::string base = basename_of(bin);
+    if (c_mode) {
+        if (base == "clang" || base.rfind("clang-", 0) == 0) {
+            return bin;
+        }
+        return "";
+    }
+    if (base == "clang++" || base.rfind("clang++-", 0) == 0) {
+        return bin;
+    }
+    if (base.rfind("clang-", 0) == 0) {
+        return clang_for_plugin_major(base.substr(6), false);
+    }
+    if (base == "clang") {
+        return on_path("clang++") ? std::string("clang++") : "";
+    }
+    return "";
+}
+
+std::vector<std::string> compiler_argv(const std::string &self, const std::string &compiler,
+                                       const std::string &alias) {
+    const bool c_mode = is_c_alias(alias);
     std::vector<std::string> parts = split_cmd(compiler);
     if (parts.empty() || is_mulation_wrapper(parts[0])) {
         parts.clear();
-        parts.push_back(default_clang(is_c_alias(alias)));
+        std::string resolved = compiler_from_cc_env(c_mode);
+        if (resolved.empty()) {
+            resolved = clang_for_plugin_major(installed_plugin_llvm_major(self), c_mode);
+        }
+        if (resolved.empty()) {
+            resolved = default_clang(c_mode);
+        }
+        parts.push_back(resolved);
     }
     return parts;
 }
@@ -249,7 +316,7 @@ std::string find_runtime(const std::string &self) {
 
 int run_wrapper(const std::string &self, const std::string &compiler, const std::string &alias,
                 std::vector<std::string> args) {
-    std::vector<std::string> compiler_cmd = compiler_argv(compiler, alias);
+    std::vector<std::string> compiler_cmd = compiler_argv(self, compiler, alias);
     std::string plugin = find_plugin(self, compiler_major(compiler_cmd));
     if (plugin.empty()) {
         return 2;

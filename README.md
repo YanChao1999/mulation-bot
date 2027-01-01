@@ -63,10 +63,11 @@ One command (Linux x86_64, installs to `$HOME/.local`):
 sudo apt install clang llvm-dev   # matching Clang/LLVM before install.sh can rebuild the plugin
 # Prefer pinning so GitHub API rate limits cannot break resolve-latest:
 tmp=$(mktemp)
-base=https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6
+base=https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.7
 curl -fsSL "$base/install.sh" -o "$tmp"
-echo "ee828303de310bb92814ffa69791abdefc807be7cda9caaaacc30e26488e7b13  $tmp" | sha256sum -c -
-MULATION_VERSION=v0.0.6 sh "$tmp"
+curl -fsSL "$base/install.sh.sha256" -o "$tmp.sha256"
+echo "$(cut -d' ' -f1 "$tmp.sha256")  $tmp" | sha256sum -c -
+MULATION_VERSION=v0.0.7 sh "$tmp"
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
@@ -74,13 +75,14 @@ Pin a prefix:
 
 ```bash
 tmp=$(mktemp)
-base=https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6
+base=https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.7
 curl -fsSL "$base/install.sh" -o "$tmp"
-echo "ee828303de310bb92814ffa69791abdefc807be7cda9caaaacc30e26488e7b13  $tmp" | sha256sum -c -
-MULATION_VERSION=v0.0.6 PREFIX=$HOME/.local sh "$tmp"
+curl -fsSL "$base/install.sh.sha256" -o "$tmp.sha256"
+echo "$(cut -d' ' -f1 "$tmp.sha256")  $tmp" | sha256sum -c -
+MULATION_VERSION=v0.0.7 PREFIX=$HOME/.local sh "$tmp"
 ```
 
-Later releases also publish `install.sh.sha256`; verify that file when it is present. The installer itself refuses a tarball whose `.sha256` asset is missing or does not match.
+The installer refuses a tarball whose `.sha256` asset is missing or does not match.
 
 Manual install from the release tarball (prebuilt plugin is LLVM 18):
 
@@ -160,7 +162,7 @@ Verbose internal unit names: `MULATION_TEST_VERBOSE=1 make test`.
 
 `make test` dogfoods the tool: an instrumented `mulation_self_tests` binary (runner library + existing unit suite) is scored with `mulation-run --min-score 0`. Do not pad unit assertions just to raise that score — survivors are the signal.
 
-Publish a release: push a tag `v0.0.6` (workflow builds, tests, uploads the tarball, checksums, and `install.sh`).  
+Publish a release: push a tag `v0.0.7` (workflow builds, tests, uploads the tarball, checksums, and `install.sh`).  
 GitHub Pages: enable **Settings → Pages → Source: GitHub Actions** (workflow deploys `docs/`).
 
 Install layout:
@@ -222,7 +224,7 @@ Reusable workflow (when the instrumented binary is already built in a prior job)
 ```yaml
 jobs:
   mulation:
-    uses: YanChao1999/mulation-bot/.github/workflows/mulation.yml@v0.0.6
+    uses: YanChao1999/mulation-bot/.github/workflows/mulation.yml@v0.0.7
     with:
       test-binary: ./build/my_tests   # already built with mulation c++
       min-score: "80"

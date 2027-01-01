@@ -16,7 +16,7 @@ permissions:
 env:
   TEST_BINARY: ./build-native/zephyr/zephyr.exe
   MIN_SCORE: "0"
-  MULATION_VERSION: v0.0.6
+  MULATION_VERSION: v0.0.7
   JOBS: "4"
   # ZEPHYR_BASE must be available on the runner (cached SDK / west workspace).
 

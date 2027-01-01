@@ -2,11 +2,13 @@
 # Install mulation-bot from a GitHub Release tarball into PREFIX (default: $HOME/.local).
 #
 #   tmp=$(mktemp)
-#   curl -fsSL https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6/install.sh -o "$tmp"
-#   MULATION_VERSION=v0.0.6 sh "$tmp"
+#   curl -fsSL https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.7/install.sh -o "$tmp"
+#   curl -fsSL https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.7/install.sh.sha256 -o "$tmp.sha256"
+#   echo "$(cut -d' ' -f1 "$tmp.sha256")  $tmp" | sha256sum -c -
+#   MULATION_VERSION=v0.0.7 sh "$tmp"
 #
 # Environment:
-#   MULATION_VERSION  Release tag (default: API latest, else embedded pin), e.g. v0.0.6
+#   MULATION_VERSION  Release tag (default: API latest, else embedded pin), e.g. v0.0.7
 #   PREFIX            Install root (default: $HOME/.local)
 #   MULATION_REPO     GitHub repo (default: YanChao1999/mulation-bot)
 set -eu
@@ -15,7 +17,7 @@ REPO=${MULATION_REPO:-YanChao1999/mulation-bot}
 PREFIX=${PREFIX:-${HOME}/.local}
 VERSION=${MULATION_VERSION:-}
 # Embedded pin so anonymous GitHub API rate limits do not break install.
-DEFAULT_VERSION=v0.0.6
+DEFAULT_VERSION=v0.0.7
 
 GITHUB_API="https://api.github.com"
 CURL_FLAGS="-fsSL -H Accept:application/vnd.github+json -H User-Agent:mulation-install"

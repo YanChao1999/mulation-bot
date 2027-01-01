@@ -685,7 +685,7 @@ class MulationInstrumentPass : public PassInfoMixin<MulationInstrumentPass> {
 } // namespace
 
 extern "C" LLVM_ATTRIBUTE_WEAK ::llvm::PassPluginLibraryInfo llvmGetPassPluginInfo() {
-    return {LLVM_PLUGIN_API_VERSION, "mulation", "0.0.6", [](PassBuilder &PB) {
+    return {LLVM_PLUGIN_API_VERSION, "mulation", "0.0.7", [](PassBuilder &PB) {
                 PB.registerPipelineStartEPCallback([](ModulePassManager &MPM, OptimizationLevel) {
                     MPM.addPass(MulationInstrumentPass());
                 });

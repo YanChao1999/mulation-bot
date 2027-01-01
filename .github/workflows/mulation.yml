@@ -3,7 +3,7 @@
 # Consumer example:
 #   jobs:
 #     mulation:
-#       uses: YanChao1999/mulation-bot/.github/workflows/mulation.yml@v0.0.6
+#       uses: YanChao1999/mulation-bot/.github/workflows/mulation.yml@v0.0.7
 #       with:
 #         test-binary: ./build/my_tests
 #         min-score: "80"
@@ -47,10 +47,10 @@ on:
         required: false
         default: ""
       mulation-version:
-        description: Release tag to install (e.g. v0.0.6); empty = latest
+        description: Release tag to install (e.g. v0.0.7); empty = latest
         type: string
         required: false
-        default: "v0.0.6"
+        default: "v0.0.7"
       comment-survivors:
         description: Post PR review comments for survived mutants
         type: boolean
@@ -108,7 +108,7 @@ jobs:
         run: |
           set -eu
           if [ -z "${MULATION_VERSION}" ]; then
-            MULATION_VERSION=v0.0.6
+            MULATION_VERSION=v0.0.7
           fi
           inst="${RUNNER_TEMP}/mulation-install.sh"
           base="https://github.com/YanChao1999/mulation-bot/releases/download/${MULATION_VERSION}"

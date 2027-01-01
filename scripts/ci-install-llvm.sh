@@ -30,7 +30,8 @@ else
     wget -qO "$tmp" https://apt.llvm.org/llvm.sh
     printf '%s  %s\n' "$LLVM_SH_SHA256" "$tmp" | sha256sum -c -
     chmod +x "$tmp"
-    sudo sh "$tmp" "$n" all
+    # llvm.sh is bash (`set -o pipefail`); do not invoke it with dash via `sh`.
+    sudo bash "$tmp" "$n" all
     sudo apt-get install -y "clang-$n" "llvm-$n-dev"
 fi
 

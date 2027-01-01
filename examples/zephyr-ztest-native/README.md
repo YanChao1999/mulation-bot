@@ -17,14 +17,15 @@ QEMU / hardware targets are out of scope for this MVP (cross-plugin + per-mutant
 
 - Zephyr SDK / workspace (`ZEPHYR_BASE`)
 - **LLVM/Clang 18** as the Zephyr toolchain (`ZEPHYR_TOOLCHAIN_VARIANT=llvm` or equivalent)
-- mulation installed ([install.sh](https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6/install.sh))
+- mulation installed ([install.sh](https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.7/install.sh))
 
 ```bash
 tmp=$(mktemp)
-base=https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6
+base=https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.7
 curl -fsSL "$base/install.sh" -o "$tmp"
-echo "ee828303de310bb92814ffa69791abdefc807be7cda9caaaacc30e26488e7b13  $tmp" | sha256sum -c -
-MULATION_VERSION=v0.0.6 sh "$tmp"
+curl -fsSL "$base/install.sh.sha256" -o "$tmp.sha256"
+echo "$(cut -d' ' -f1 "$tmp.sha256")  $tmp" | sha256sum -c -
+MULATION_VERSION=v0.0.7 sh "$tmp"
 export PATH="$HOME/.local/bin:$PATH"
 ```
 

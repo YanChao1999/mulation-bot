@@ -7,10 +7,11 @@ Copy-paste mutation gate for a C++ repo that already uses gtest / CTest / doctes
 ```bash
 sudo apt install clang llvm-dev   # install matching Clang/LLVM before install.sh
 tmp=$(mktemp)
-base=https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6
+base=https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.7
 curl -fsSL "$base/install.sh" -o "$tmp"
-echo "ee828303de310bb92814ffa69791abdefc807be7cda9caaaacc30e26488e7b13  $tmp" | sha256sum -c -
-MULATION_VERSION=v0.0.6 sh "$tmp"
+curl -fsSL "$base/install.sh.sha256" -o "$tmp.sha256"
+echo "$(cut -d' ' -f1 "$tmp.sha256")  $tmp" | sha256sum -c -
+MULATION_VERSION=v0.0.7 sh "$tmp"
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
@@ -43,7 +44,7 @@ Edit `TEST_BINARY` (and optional `MIN_SCORE`) at the top of that file.
 
 ## What you get
 
-- PR / push runs: install `v0.0.6` → instrumented rebuild of *your* steps → `mulation --git-diff -j 4`
+- PR / push runs: install `v0.0.7` → instrumented rebuild of *your* steps → `mulation --git-diff -j 4`
 - Survived mutants on the PR diff become **review comments** (`comment-survivors`)
 - Score below `MIN_SCORE` fails the check
 

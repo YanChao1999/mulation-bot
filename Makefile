@@ -10,7 +10,7 @@ LLVM_CONFIG ?= $(shell sh scripts/detect-llvm.sh)
 BUILD ?= build
 PREFIX ?= /usr/local
 WARNFLAGS ?= -Wall -Wextra -Wpedantic
-VERSION ?= 0.0.6
+VERSION ?= 0.0.7
 VERSION_FLAGS := -DMULATION_VERSION=\"$(VERSION)\"
 LLVM_MAJOR := $(shell $(LLVM_CONFIG) --version 2>/dev/null | cut -d. -f1)
 

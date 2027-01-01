@@ -831,7 +831,7 @@ int main(int argc, char **argv) {
             return path;
         };
 #ifndef MULATION_VERSION
-#define MULATION_VERSION "0.0.6"
+#define MULATION_VERSION "0.0.7"
 #endif
         std::ofstream sarif(opt.sarif_out);
         sarif << "{\"$schema\":\"https://json.schemastore.org/sarif-2.1.0.json\",";

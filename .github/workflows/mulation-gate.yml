@@ -12,7 +12,7 @@ permissions:
 env:
   TEST_BINARY: ./build/compare_tests
   MIN_SCORE: "0"
-  MULATION_VERSION: v0.0.6
+  MULATION_VERSION: v0.0.7
   JOBS: "4"
 
 jobs:

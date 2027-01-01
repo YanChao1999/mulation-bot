@@ -228,6 +228,8 @@ install: all
 	    install -m 0755 $(PLUGIN) $(DESTDIR)$(PREFIX)/lib/libmulation_plugin-$(LLVM_MAJOR).so; \
 	  fi; \
 	  printf '%s\n' "$(LLVM_MAJOR)" > $(DESTDIR)$(PREFIX)/lib/mulation_plugin.llvm; \
+	elif [ -f "$(BUILD)/mulation_plugin.llvm" ]; then \
+	  install -m 0644 $(BUILD)/mulation_plugin.llvm $(DESTDIR)$(PREFIX)/lib/mulation_plugin.llvm; \
 	fi
 	install -m 0644 $(RUNTIME) $(DESTDIR)$(PREFIX)/lib/libmulation_runtime.a
 	install -m 0644 include/mulation/mulation.h $(DESTDIR)$(PREFIX)/include/mulation/mulation.h

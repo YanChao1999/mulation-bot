@@ -191,20 +191,34 @@ std::string compiler_from_cc_env(bool c_mode) {
     return "";
 }
 
+std::vector<std::string> resolve_host_clang(const std::string &self, bool c_mode) {
+    std::vector<std::string> parts;
+    std::string resolved = compiler_from_cc_env(c_mode);
+    if (resolved.empty()) {
+        resolved = clang_for_plugin_major(installed_plugin_llvm_major(self), c_mode);
+    }
+    if (resolved.empty()) {
+        resolved = default_clang(c_mode);
+    }
+    parts.push_back(resolved);
+    return parts;
+}
+
 std::vector<std::string> compiler_argv(const std::string &self, const std::string &compiler,
                                        const std::string &alias) {
     const bool c_mode = is_c_alias(alias);
     std::vector<std::string> parts = split_cmd(compiler);
     if (parts.empty() || is_mulation_wrapper(parts[0])) {
-        parts.clear();
+        return resolve_host_clang(self, c_mode);
+    }
+    if (parts.size() == 1 && parts[0] == (c_mode ? "clang" : "clang++")) {
         std::string resolved = compiler_from_cc_env(c_mode);
         if (resolved.empty()) {
             resolved = clang_for_plugin_major(installed_plugin_llvm_major(self), c_mode);
         }
-        if (resolved.empty()) {
-            resolved = default_clang(c_mode);
+        if (!resolved.empty()) {
+            parts[0] = resolved;
         }
-        parts.push_back(resolved);
     }
     return parts;
 }
@@ -373,6 +387,18 @@ std::string compiler_for(const std::string &alias) {
     return default_clang(true);
 }
 
+std::string compiler_spec_for_wrapper(const std::string &self, const std::string &alias) {
+    (void)self;
+    const bool c_mode = is_c_alias(alias);
+    if (const char *env = getenv(c_mode ? "CC" : "CXX")) {
+        std::vector<std::string> env_parts = split_cmd(env);
+        if (!env_parts.empty() && is_mulation_wrapper(env_parts[0])) {
+            return env;
+        }
+    }
+    return compiler_for(alias);
+}
+
 std::set<uint32_t> load_hitlog(const std::string &path) {
     std::set<uint32_t> ids;
     std::ifstream in(path);
@@ -417,7 +443,7 @@ int main(int argc, char **argv) {
         for (int i = 2; i < argc; ++i) {
             rest.emplace_back(argv[i]);
         }
-        return run_wrapper(self, compiler_for(argv[1]), argv[1], rest);
+        return run_wrapper(self, compiler_spec_for_wrapper(self, argv[1]), argv[1], rest);
     }
 
     ParseResult parsed = parse_args(argc, argv);

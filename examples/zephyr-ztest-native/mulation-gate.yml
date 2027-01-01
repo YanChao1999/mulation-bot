@@ -12,7 +12,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
 
 env:
   TEST_BINARY: ./build-native/zephyr/zephyr.exe
@@ -25,7 +24,7 @@ jobs:
   gate:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
@@ -39,9 +38,20 @@ jobs:
           PREFIX: ${{ runner.temp }}/mulation-prefix
         run: |
           set -eu
-          curl -fsSL \
-            "https://github.com/YanChao1999/mulation-bot/releases/download/${MULATION_VERSION}/install.sh" \
-            | sh
+          inst="${RUNNER_TEMP}/mulation-install.sh"
+          base="https://github.com/YanChao1999/mulation-bot/releases/download/${MULATION_VERSION}"
+          curl -fsSL "${base}/install.sh" -o "$inst"
+          if curl -fsSL "${base}/install.sh.sha256" -o "${inst}.sha256"; then
+            hash=$(awk '{print $1; exit}' "${inst}.sha256")
+            got=$(sha256sum "$inst" | awk '{print $1}')
+            test "$got" = "$hash"
+          elif [ "${MULATION_VERSION}" = "v0.0.6" ]; then
+            echo "ee828303de310bb92814ffa69791abdefc807be7cda9caaaacc30e26488e7b13  $inst" | sha256sum -c -
+          else
+            echo "missing install.sh.sha256 for ${MULATION_VERSION}" >&2
+            exit 1
+          fi
+          sh "$inst"
           echo "${PREFIX}/bin" >> "$GITHUB_PATH"
 
       - name: West build native_sim (instrumented SUT)

@@ -1,6 +1,7 @@
 # Copy to: .github/workflows/mulation-gate.yml
 #
-# Single-job consumer template: install mulation → you build → gate → PR comments.
+# Consumer template: install mulation → you build → gate → PR comments.
+# The mutate job has contents:read only. Comments run from the PR base script.
 # Replace the "Build instrumented tests" step with your project's real build.
 
 name: mulation-gate
@@ -12,7 +13,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
 
 env:
   # --- edit these ---
@@ -24,8 +24,10 @@ env:
 jobs:
   gate:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
@@ -39,9 +41,20 @@ jobs:
           PREFIX: ${{ runner.temp }}/mulation-prefix
         run: |
           set -eu
-          curl -fsSL \
-            "https://github.com/YanChao1999/mulation-bot/releases/download/${MULATION_VERSION}/install.sh" \
-            | sh
+          inst="${RUNNER_TEMP}/mulation-install.sh"
+          base="https://github.com/YanChao1999/mulation-bot/releases/download/${MULATION_VERSION}"
+          curl -fsSL "${base}/install.sh" -o "$inst"
+          if curl -fsSL "${base}/install.sh.sha256" -o "${inst}.sha256"; then
+            hash=$(awk '{print $1; exit}' "${inst}.sha256")
+            got=$(sha256sum "$inst" | awk '{print $1}')
+            test "$got" = "$hash"
+          elif [ "${MULATION_VERSION}" = "v0.0.6" ]; then
+            echo "ee828303de310bb92814ffa69791abdefc807be7cda9caaaacc30e26488e7b13  $inst" | sha256sum -c -
+          else
+            echo "missing install.sh.sha256 for ${MULATION_VERSION}" >&2
+            exit 1
+          fi
+          sh "$inst"
           echo "${PREFIX}/bin" >> "$GITHUB_PATH"
           "${PREFIX}/bin/mulation" --help >/dev/null
 
@@ -70,14 +83,15 @@ jobs:
           fi
 
       - name: Mutation gate
-        id: mut
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           set -eu
-          report="${{ runner.temp }}/mulation-report.json"
-          echo "report=$report" >> "$GITHUB_OUTPUT"
+          report="${RUNNER_TEMP}/mulation-report.json"
           base="HEAD"
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            base="origin/${{ github.base_ref }}"
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            base="origin/${BASE_REF}"
           fi
           mulation --min-score "$MIN_SCORE" -j "$JOBS" --git-diff="$base" \
             --json-out "$report" "$TEST_BINARY"
@@ -89,8 +103,34 @@ jobs:
           fi
           test -f "$report"
 
+      - name: Upload mutation report
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mulation-report
+          path: ${{ runner.temp }}/mulation-report.json
+
+  comment:
+    if: github.event_name == 'pull_request'
+    needs: gate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+      - name: Download mutation report
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mulation-report
+          path: ${{ runner.temp }}
+      - name: Install jq
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y jq
       - name: Comment survivors on PR
-        if: always() && github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           MULATION_PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -103,9 +143,23 @@ jobs:
             echo "no report; skip comments"
             exit 0
           fi
-          curl -fsSL \
-            "https://github.com/YanChao1999/mulation-bot/releases/download/${MULATION_VERSION}/pr-comment-survivors.sh" \
-            -o /tmp/pr-comment-survivors.sh
-          chmod +x /tmp/pr-comment-survivors.sh
+          script=""
+          if [ -f scripts/pr-comment-survivors.sh ]; then
+            script=scripts/pr-comment-survivors.sh
+          else
+            script="${RUNNER_TEMP}/pr-comment-survivors.sh"
+            base="https://github.com/YanChao1999/mulation-bot/releases/download/${MULATION_VERSION}"
+            curl -fsSL "${base}/pr-comment-survivors.sh" -o "$script"
+            if curl -fsSL "${base}/pr-comment-survivors.sh.sha256" -o "${script}.sha256"; then
+              hash=$(awk '{print $1; exit}' "${script}.sha256")
+              got=$(sha256sum "$script" | awk '{print $1}')
+              test "$got" = "$hash"
+            elif [ "${MULATION_VERSION}" = "v0.0.6" ]; then
+              echo "f59e2b65250933d2ad9946edbf987de7cb6429de0ab7e5262ae93a4c3dcf039d  $script" | sha256sum -c -
+            else
+              echo "missing pr-comment-survivors.sh.sha256 for ${MULATION_VERSION}" >&2
+              exit 1
+            fi
+          fi
           # Non-fatal: GitHub rejects comments on lines outside the PR diff.
-          sh /tmp/pr-comment-survivors.sh "$REPORT" || true
+          sh "$script" "$REPORT" || true

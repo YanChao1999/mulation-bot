@@ -5,12 +5,15 @@ on:
     branches: [main, cursor/**]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   format-and-tidy:
     name: clang-format and clang-tidy
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install clang-format and clang-tidy
         run: |
           sudo apt-get update -qq
@@ -32,9 +35,11 @@ jobs:
       matrix:
         llvm: [18, 19, 20, 21, 22, 23]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install Clang/LLVM ${{ matrix.llvm }}
-        run: sh scripts/ci-install-llvm.sh ${{ matrix.llvm }}
+        env:
+          LLVM_MAJOR: ${{ matrix.llvm }}
+        run: sh scripts/ci-install-llvm.sh "$LLVM_MAJOR"
       - name: Build, test, mutation example
         run: make test
         env:
@@ -52,7 +57,7 @@ jobs:
     name: package tarball (release dry-run)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install build deps
         run: |
           sudo apt-get update -qq
@@ -69,12 +74,17 @@ jobs:
         run: |
           set -eu
           pkg=$(ls dist/mulation-bot-0.0.6-ci-linux-x86_64.tar.gz)
+          (cd dist && sha256sum -c mulation-bot-0.0.6-ci-linux-x86_64.sha256)
+          hash=$(awk '{print $1; exit}' dist/install.sh.sha256)
+          got=$(sha256sum scripts/install.sh | awk '{print $1}')
+          test "$got" = "$hash"
           work=$(mktemp -d)
           tar -C "$work" -xf "$pkg"
           stage="$work/mulation-bot-0.0.6-ci-linux-x86_64"
           test -x "$stage/bin/mulation"
           test -f "$stage/lib/libmulation_plugin.so"
           test -f "$stage/include/mulation/mulation.h"
+          test -f "$stage/share/mulation/pr-comment-survivors.sh"
           test -f scripts/install.sh
 
   # Dogfood: install the latest published runner (pin when cutting a release),
@@ -83,7 +93,7 @@ jobs:
     name: dogfood release install + example gate
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install Clang 18
         run: |
           sudo apt-get update -qq
@@ -94,9 +104,8 @@ jobs:
           PREFIX: ${{ runner.temp }}/mulation-prefix
         run: |
           set -eu
-          curl -fsSL \
-            "https://github.com/YanChao1999/mulation-bot/releases/download/${MULATION_VERSION}/install.sh" \
-            | sh
+          # Use this tree's installer against the published tarball + checksum.
+          sh scripts/install.sh
           echo "${PREFIX}/bin" >> "$GITHUB_PATH"
           "${PREFIX}/bin/mulation" --help >/dev/null
       - name: Build instrumented example with repo plugin
@@ -116,4 +125,3 @@ jobs:
           # Verify PR-bot scripting without needing a live review thread.
           MULATION_DRY_RUN=1 sh scripts/pr-comment-survivors.sh "$report" | tee /tmp/pr-bot-dry.txt
           grep -q 'dry-run would comment' /tmp/pr-bot-dry.txt
-

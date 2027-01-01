@@ -38,8 +38,10 @@ cp -f README.md LICENSE "$STAGE/"
 mkdir -p "$STAGE/share/mulation/plugin" "$STAGE/include/mulation"
 cp -f plugin/MulationPass.cpp "$STAGE/share/mulation/plugin/MulationPass.cpp"
 cp -f include/mulation/mute_lines.hpp "$STAGE/include/mulation/mute_lines.hpp"
-cp -f scripts/detect-llvm.sh scripts/rebuild-plugin.sh "$STAGE/share/mulation/"
-chmod +x "$STAGE/share/mulation/detect-llvm.sh" "$STAGE/share/mulation/rebuild-plugin.sh"
+cp -f scripts/detect-llvm.sh scripts/rebuild-plugin.sh scripts/pr-comment-survivors.sh \
+    "$STAGE/share/mulation/"
+chmod +x "$STAGE/share/mulation/detect-llvm.sh" "$STAGE/share/mulation/rebuild-plugin.sh" \
+    "$STAGE/share/mulation/pr-comment-survivors.sh"
 if [ -f "$BUILD/mulation_plugin.llvm" ]; then
     cp -f "$BUILD/mulation_plugin.llvm" "$STAGE/lib/mulation_plugin.llvm"
 fi
@@ -64,8 +66,13 @@ Requirements:
   - Other Clang majors: install matching llvm-*-dev; install.sh rebuilds the plugin
     (e.g. Ubuntu: sudo apt install clang llvm-dev)
 
-Install (one command):
-  curl -fsSL https://github.com/YanChao1999/mulation-bot/releases/download/v${VERSION}/install.sh | sh
+Install:
+  tmp=\$(mktemp)
+  base=https://github.com/YanChao1999/mulation-bot/releases/download/v${VERSION}
+  curl -fsSL "\$base/install.sh" -o "\$tmp"
+  curl -fsSL "\$base/install.sh.sha256" -o "\$tmp.sha256"
+  (echo "\$(cut -d' ' -f1 "\$tmp.sha256")  \$tmp" | sha256sum -c -)
+  MULATION_VERSION=v${VERSION} sh "\$tmp"
 
 Install (tarball):
   tar xf ${PKG_NAME}.tar.gz
@@ -87,7 +94,14 @@ tar -C "$DIST" -czf "$TARBALL" "$PKG_NAME"
     cd "$DIST"
     sha256sum "$(basename "$TARBALL")" >"${PKG_NAME}.sha256"
 )
+(
+    cd "$root"
+    sha256sum scripts/install.sh | awk '{print $1 "  install.sh"}' >"$DIST/install.sh.sha256"
+    sha256sum scripts/pr-comment-survivors.sh |
+        awk '{print $1 "  pr-comment-survivors.sh"}' >"$DIST/pr-comment-survivors.sh.sha256"
+)
 
 echo "wrote $TARBALL"
 echo "wrote $DIST/${PKG_NAME}.sha256"
-ls -la "$TARBALL" "$DIST/${PKG_NAME}.sha256"
+echo "wrote $DIST/install.sh.sha256"
+ls -la "$TARBALL" "$DIST/${PKG_NAME}.sha256" "$DIST/install.sh.sha256"

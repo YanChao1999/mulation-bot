@@ -62,15 +62,25 @@ One command (Linux x86_64, installs to `$HOME/.local`):
 ```bash
 sudo apt install clang llvm-dev   # matching Clang/LLVM before install.sh can rebuild the plugin
 # Prefer pinning so GitHub API rate limits cannot break resolve-latest:
-MULATION_VERSION=v0.0.6 sh -c 'curl -fsSL https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6/install.sh | sh'
+tmp=$(mktemp)
+base=https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6
+curl -fsSL "$base/install.sh" -o "$tmp"
+echo "ee828303de310bb92814ffa69791abdefc807be7cda9caaaacc30e26488e7b13  $tmp" | sha256sum -c -
+MULATION_VERSION=v0.0.6 sh "$tmp"
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Pin a prefix (and always pass `MULATION_VERSION` into the `sh -c` so the installer sees it):
+Pin a prefix:
 
 ```bash
-MULATION_VERSION=v0.0.6 PREFIX=$HOME/.local sh -c 'curl -fsSL https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6/install.sh | sh'
+tmp=$(mktemp)
+base=https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6
+curl -fsSL "$base/install.sh" -o "$tmp"
+echo "ee828303de310bb92814ffa69791abdefc807be7cda9caaaacc30e26488e7b13  $tmp" | sha256sum -c -
+MULATION_VERSION=v0.0.6 PREFIX=$HOME/.local sh "$tmp"
 ```
+
+Later releases also publish `install.sh.sha256`; verify that file when it is present. The installer itself refuses a tarball whose `.sha256` asset is missing or does not match.
 
 Manual install from the release tarball (prebuilt plugin is LLVM 18):
 
@@ -150,7 +160,7 @@ Verbose internal unit names: `MULATION_TEST_VERBOSE=1 make test`.
 
 `make test` dogfoods the tool: an instrumented `mulation_self_tests` binary (runner library + existing unit suite) is scored with `mulation-run --min-score 0`. Do not pad unit assertions just to raise that score — survivors are the signal.
 
-Publish a release: push a tag `v0.0.6` (workflow builds, tests, uploads the tarball + `install.sh`).  
+Publish a release: push a tag `v0.0.6` (workflow builds, tests, uploads the tarball, checksums, and `install.sh`).  
 GitHub Pages: enable **Settings → Pages → Source: GitHub Actions** (workflow deploys `docs/`).
 
 Install layout:

@@ -21,8 +21,9 @@ plugin="$PREFIX/lib/libmulation_plugin.so"
 runtime="$PREFIX/lib/libmulation_runtime.a"
 hdr="$PREFIX/include/mulation/mulation.h"
 cmake_mod="$PREFIX/lib/cmake/Mulation/Mulation.cmake"
+comment="$PREFIX/share/mulation/pr-comment-survivors.sh"
 
-for p in "$bin" "$plugin" "$runtime" "$hdr" "$cmake_mod"; do
+for p in "$bin" "$plugin" "$runtime" "$hdr" "$cmake_mod" "$comment"; do
     if [ ! -e "$p" ]; then
         echo "missing: $p" >&2
         exit 1

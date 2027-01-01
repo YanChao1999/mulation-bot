@@ -105,8 +105,14 @@ bool on_path(const std::string &exe) {
             end = p.size();
         }
         std::string dir = p.substr(start, end - start);
+        // Empty PATH components mean "." on POSIX; skip them so a writable cwd
+        // cannot shadow clang/mulation through PATH=:... or PATH=...:
         if (dir.empty()) {
-            dir = ".";
+            if (end == p.size()) {
+                break;
+            }
+            start = end + 1;
+            continue;
         }
         if (access(join(dir, exe).c_str(), X_OK) == 0) {
             return true;

@@ -134,7 +134,11 @@ mulation --allow-empty-coverage -- ./build/my_tests</code></pre>
           <code>$HOME/.local</code>; instrument the SUT once, flip mutants at runtime.
         </p>
         <pre class="cmd"><code>sudo apt install clang llvm-dev
-curl -fsSL https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6/install.sh | sh
+tmp=$(mktemp)
+base=https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6
+curl -fsSL "$base/install.sh" -o "$tmp"
+echo "ee828303de310bb92814ffa69791abdefc807be7cda9caaaacc30e26488e7b13  $tmp" | sha256sum -c -
+MULATION_VERSION=v0.0.6 sh "$tmp"
 export PATH="$HOME/.local/bin:$PATH"
 
 export MULATION_SKIP_PATHS=third_party/my_ut.h   # optional: custom UT headers

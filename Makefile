@@ -240,3 +240,4 @@ install: all
 	install -m 0644 plugin/MulationPass.cpp $(DESTDIR)$(PREFIX)/share/mulation/plugin/MulationPass.cpp
 	install -m 0755 scripts/detect-llvm.sh $(DESTDIR)$(PREFIX)/share/mulation/detect-llvm.sh
 	install -m 0755 scripts/rebuild-plugin.sh $(DESTDIR)$(PREFIX)/share/mulation/rebuild-plugin.sh
+	install -m 0755 scripts/pr-comment-survivors.sh $(DESTDIR)$(PREFIX)/share/mulation/pr-comment-survivors.sh

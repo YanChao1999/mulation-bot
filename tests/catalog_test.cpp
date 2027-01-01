@@ -201,3 +201,55 @@ TEST(Catalog, ReadElf32CatalogSection) {
     CHECK_EQ(ms[0].file, std::string("sut.c"));
     CHECK_EQ(ms[0].kind, std::string("ROR"));
 }
+
+TEST(Catalog, RejectHugeElfSectionSize) {
+    // Hostile header: catalog section claims more bytes than the file holds.
+    const char shstr[] = "\0.shstrtab\0mulation_mutants";
+    Elf32_Ehdr eh{};
+    eh.e_ident[EI_MAG0] = ELFMAG0;
+    eh.e_ident[EI_MAG1] = ELFMAG1;
+    eh.e_ident[EI_MAG2] = ELFMAG2;
+    eh.e_ident[EI_MAG3] = ELFMAG3;
+    eh.e_ident[EI_CLASS] = ELFCLASS32;
+    eh.e_ident[EI_DATA] = ELFDATA2LSB;
+    eh.e_ident[EI_VERSION] = EV_CURRENT;
+    eh.e_type = ET_REL;
+    eh.e_machine = EM_386;
+    eh.e_version = EV_CURRENT;
+    eh.e_ehsize = sizeof(Elf32_Ehdr);
+    eh.e_shentsize = sizeof(Elf32_Shdr);
+    eh.e_shnum = 3;
+    eh.e_shstrndx = 1;
+    eh.e_shoff = sizeof(Elf32_Ehdr) + sizeof(shstr);
+
+    Elf32_Shdr nullsh{};
+    Elf32_Shdr strsh{};
+    strsh.sh_name = 1;
+    strsh.sh_type = SHT_STRTAB;
+    strsh.sh_offset = sizeof(Elf32_Ehdr);
+    strsh.sh_size = sizeof(shstr);
+    Elf32_Shdr mutsh{};
+    mutsh.sh_name = 11;
+    mutsh.sh_type = SHT_PROGBITS;
+    mutsh.sh_offset = sizeof(Elf32_Ehdr) + sizeof(shstr);
+    mutsh.sh_size = 1u << 30;
+
+    char tmpl[] = "/tmp/mulation-elf32-bad-XXXXXX";
+    int fd = mkstemp(tmpl);
+    CHECK(fd >= 0);
+    if (fd < 0) {
+        return;
+    }
+    close(fd);
+    {
+        std::ofstream out(tmpl, std::ios::binary);
+        out.write(reinterpret_cast<const char *>(&eh), sizeof(eh));
+        out.write(shstr, sizeof(shstr));
+        out.write(reinterpret_cast<const char *>(&nullsh), sizeof(nullsh));
+        out.write(reinterpret_cast<const char *>(&strsh), sizeof(strsh));
+        out.write(reinterpret_cast<const char *>(&mutsh), sizeof(mutsh));
+    }
+    auto ms = read_elf_catalog(tmpl);
+    unlink(tmpl);
+    CHECK(ms.empty());
+}

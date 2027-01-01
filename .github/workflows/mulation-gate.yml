@@ -8,7 +8,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
 
 env:
   TEST_BINARY: ./build/compare_tests
@@ -19,8 +18,10 @@ env:
 jobs:
   gate:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
@@ -34,9 +35,7 @@ jobs:
           PREFIX: ${{ runner.temp }}/mulation-prefix
         run: |
           set -eu
-          curl -fsSL \
-            "https://github.com/YanChao1999/mulation-bot/releases/download/${MULATION_VERSION}/install.sh" \
-            | sh
+          sh scripts/install.sh
           echo "${PREFIX}/bin" >> "$GITHUB_PATH"
           "${PREFIX}/bin/mulation" --help >/dev/null
 
@@ -51,12 +50,15 @@ jobs:
         run: "$TEST_BINARY"
 
       - name: Mutation gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           set -eu
           report="${{ runner.temp }}/mulation-report.json"
           base="HEAD"
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            base="origin/${{ github.base_ref }}"
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            base="origin/${BASE_REF}"
           fi
           mulation --min-score "$MIN_SCORE" -j "$JOBS" --git-diff="$base" \
             --json-out "$report" "$TEST_BINARY"
@@ -67,15 +69,7 @@ jobs:
               > "$report"
           fi
           test -f "$report"
-          # Always exercise the comment script (dry-run on push; live on PR).
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            MULATION_PR_NUMBER="${{ github.event.pull_request.number }}" \
-            MULATION_REPO="${{ github.repository }}" \
-            GH_TOKEN="${{ github.token }}" \
-              sh scripts/pr-comment-survivors.sh "$report" || true
-          else
-            MULATION_DRY_RUN=1 sh scripts/pr-comment-survivors.sh "$report"
-          fi
+          MULATION_DRY_RUN=1 sh scripts/pr-comment-survivors.sh "$report"
           # If the PR diff has no survivors, dry-run the full example report so CI
           # still proves the comment path (without requiring a live review thread).
           if ! grep -q '"survivors":\[{' "$report" 2>/dev/null; then
@@ -83,3 +77,46 @@ jobs:
             mulation --min-score 0 -j "$JOBS" --json-out "$full" "$TEST_BINARY"
             MULATION_DRY_RUN=1 sh scripts/pr-comment-survivors.sh "$full" | grep -q 'dry-run would comment'
           fi
+          cp "$report" "${{ runner.temp }}/mulation-report-upload.json"
+
+      - name: Upload mutation report
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mulation-gate-report
+          path: ${{ runner.temp }}/mulation-report-upload.json
+
+  comment:
+    if: github.event_name == 'pull_request'
+    needs: gate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+      - name: Download mutation report
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mulation-gate-report
+          path: ${{ runner.temp }}
+      - name: Install jq
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y jq
+      - name: Comment survivors from the base-branch script
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MULATION_PR_NUMBER: ${{ github.event.pull_request.number }}
+          MULATION_REPO: ${{ github.repository }}
+          REPORT: ${{ runner.temp }}/mulation-report-upload.json
+        run: |
+          set -eu
+          if [ ! -f "$REPORT" ]; then
+            echo "no report; skip comments"
+            exit 0
+          fi
+          # Non-fatal: GitHub rejects comments on lines outside the PR diff.
+          sh scripts/pr-comment-survivors.sh "$REPORT" || true

@@ -6,7 +6,11 @@ Copy-paste mutation gate for a C++ repo that already uses gtest / CTest / doctes
 
 ```bash
 sudo apt install clang llvm-dev   # install matching Clang/LLVM before install.sh
-curl -fsSL https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6/install.sh | sh
+tmp=$(mktemp)
+base=https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6
+curl -fsSL "$base/install.sh" -o "$tmp"
+echo "ee828303de310bb92814ffa69791abdefc807be7cda9caaaacc30e26488e7b13  $tmp" | sha256sum -c -
+MULATION_VERSION=v0.0.6 sh "$tmp"
 export PATH="$HOME/.local/bin:$PATH"
 ```
 

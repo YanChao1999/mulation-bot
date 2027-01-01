@@ -8,6 +8,7 @@
 #include <dirent.h>
 #include <elf.h>
 #include <fstream>
+#include <limits>
 #include <set>
 #include <sstream>
 #include <unistd.h>
@@ -155,42 +156,135 @@ std::vector<Mutant> parse_ndjson(const std::string &text) {
     return out;
 }
 
-static std::string read_file(const std::string &path) {
+static constexpr uint64_t kMaxElfBytes = 256ull * 1024 * 1024;
+static constexpr std::size_t kMaxShnum = 4096;
+static constexpr std::size_t kMaxPhnum = 256;
+static constexpr uint64_t kMaxSectionBytes = 16ull * 1024 * 1024;
+static constexpr uint64_t kMaxStrsz = 4ull * 1024 * 1024;
+static constexpr std::size_t kMaxNeeded = 256;
+static constexpr std::size_t kMaxNdjsonBytes = 8u * 1024 * 1024;
+static constexpr std::size_t kMaxNdyn = 4096;
+
+static bool elf_file_size(std::ifstream &in, uint64_t &sz) {
+    const std::streampos cur = in.tellg();
+    in.clear();
+    in.seekg(0, std::ios::end);
+    const std::streampos end = in.tellg();
+    if (end < 0) {
+        return false;
+    }
+    sz = static_cast<uint64_t>(end);
+    if (sz > kMaxElfBytes) {
+        return false;
+    }
+    if (cur >= 0) {
+        in.seekg(cur);
+    } else {
+        in.clear();
+        in.seekg(0);
+    }
+    return true;
+}
+
+static bool range_ok(uint64_t off, uint64_t len, uint64_t filesz) {
+    return off <= filesz && len <= filesz - off;
+}
+
+static bool read_at(std::ifstream &in, uint64_t off, void *dst, uint64_t len, uint64_t filesz) {
+    if (!range_ok(off, len, filesz)) {
+        return false;
+    }
+    if (off > static_cast<uint64_t>(std::numeric_limits<std::streamoff>::max())) {
+        return false;
+    }
+    in.clear();
+    in.seekg(static_cast<std::streamoff>(off));
+    if (!in) {
+        return false;
+    }
+    if (len == 0) {
+        return true;
+    }
+    in.read(static_cast<char *>(dst), static_cast<std::streamsize>(len));
+    return static_cast<bool>(in) && static_cast<uint64_t>(in.gcount()) == len;
+}
+
+static bool section_name_eq(const std::string &shstr, uint32_t name_off, const char *want) {
+    if (name_off >= shstr.size()) {
+        return false;
+    }
+    const char *nm = shstr.c_str() + name_off;
+    const std::size_t maxn = shstr.size() - name_off;
+    for (std::size_t i = 0; i < maxn; ++i) {
+        if (nm[i] != want[i]) {
+            return false;
+        }
+        if (want[i] == '\0') {
+            return true;
+        }
+    }
+    return false;
+}
+
+static std::string read_file_capped(const std::string &path, std::size_t max_bytes) {
     std::ifstream in(path, std::ios::binary);
     if (!in) {
         return {};
     }
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    return ss.str();
+    in.seekg(0, std::ios::end);
+    const std::streampos end = in.tellg();
+    if (end < 0 || static_cast<uint64_t>(end) > max_bytes) {
+        return {};
+    }
+    in.seekg(0);
+    std::string out(static_cast<std::size_t>(end), '\0');
+    if (!out.empty()) {
+        in.read(out.data(), static_cast<std::streamsize>(out.size()));
+        if (!in) {
+            return {};
+        }
+    }
+    return out;
 }
 
 template <typename Ehdr, typename Shdr>
-static std::vector<Mutant> read_elf_catalog_typed(std::ifstream &in, const Ehdr &eh) {
-    in.seekg(static_cast<std::streamoff>(eh.e_shoff));
+static std::vector<Mutant> read_elf_catalog_typed(std::ifstream &in, const Ehdr &eh,
+                                                  uint64_t filesz) {
+    if (eh.e_shnum == 0 || eh.e_shnum > kMaxShnum || eh.e_shentsize != sizeof(Shdr) ||
+        eh.e_shoff == 0 || eh.e_shstrndx >= eh.e_shnum) {
+        return {};
+    }
+    const uint64_t table_bytes = static_cast<uint64_t>(eh.e_shnum) * sizeof(Shdr);
     std::vector<Shdr> sh(eh.e_shnum);
-    in.read(reinterpret_cast<char *>(sh.data()),
-            static_cast<std::streamsize>(eh.e_shnum * sizeof(Shdr)));
-    if (!in || eh.e_shstrndx >= sh.size()) {
+    if (!read_at(in, static_cast<uint64_t>(eh.e_shoff), sh.data(), table_bytes, filesz)) {
         return {};
     }
     const Shdr &strsh = sh[eh.e_shstrndx];
+    if (strsh.sh_size == 0 || strsh.sh_size > kMaxSectionBytes) {
+        return {};
+    }
     std::string shstr(static_cast<std::size_t>(strsh.sh_size), '\0');
-    in.seekg(static_cast<std::streamoff>(strsh.sh_offset));
-    in.read(shstr.data(), static_cast<std::streamsize>(strsh.sh_size));
+    if (!read_at(in, static_cast<uint64_t>(strsh.sh_offset), shstr.data(),
+                 static_cast<uint64_t>(strsh.sh_size), filesz)) {
+        return {};
+    }
 
     std::string blob;
     for (const Shdr &s : sh) {
-        if (s.sh_name >= shstr.size()) {
+        if (!section_name_eq(shstr, s.sh_name, "mulation_mutants")) {
             continue;
         }
-        const char *nm = shstr.c_str() + s.sh_name;
-        if (std::strcmp(nm, "mulation_mutants") != 0) {
+        if (s.sh_size == 0 || s.sh_size > kMaxSectionBytes) {
             continue;
+        }
+        if (blob.size() + static_cast<std::size_t>(s.sh_size) + 1 > kMaxNdjsonBytes) {
+            return {};
         }
         std::string chunk(static_cast<std::size_t>(s.sh_size), '\0');
-        in.seekg(static_cast<std::streamoff>(s.sh_offset));
-        in.read(chunk.data(), static_cast<std::streamsize>(s.sh_size));
+        if (!read_at(in, static_cast<uint64_t>(s.sh_offset), chunk.data(),
+                     static_cast<uint64_t>(s.sh_size), filesz)) {
+            return {};
+        }
         blob += chunk;
         blob += '\n';
     }
@@ -208,22 +302,24 @@ std::vector<Mutant> read_elf_catalog(const std::string &binary) {
         ident[EI_MAG2] != ELFMAG2 || ident[EI_MAG3] != ELFMAG3) {
         return {};
     }
+    uint64_t filesz = 0;
+    if (!elf_file_size(in, filesz) || filesz < sizeof(Elf32_Ehdr)) {
+        return {};
+    }
     in.seekg(0);
     if (ident[EI_CLASS] == ELFCLASS64) {
         Elf64_Ehdr eh{};
-        in.read(reinterpret_cast<char *>(&eh), sizeof(eh));
-        if (!in) {
+        if (filesz < sizeof(eh) || !read_at(in, 0, &eh, sizeof(eh), filesz)) {
             return {};
         }
-        return read_elf_catalog_typed<Elf64_Ehdr, Elf64_Shdr>(in, eh);
+        return read_elf_catalog_typed<Elf64_Ehdr, Elf64_Shdr>(in, eh, filesz);
     }
     if (ident[EI_CLASS] == ELFCLASS32) {
         Elf32_Ehdr eh{};
-        in.read(reinterpret_cast<char *>(&eh), sizeof(eh));
-        if (!in) {
+        if (!read_at(in, 0, &eh, sizeof(eh), filesz)) {
             return {};
         }
-        return read_elf_catalog_typed<Elf32_Ehdr, Elf32_Shdr>(in, eh);
+        return read_elf_catalog_typed<Elf32_Ehdr, Elf32_Shdr>(in, eh, filesz);
     }
     return {};
 }
@@ -239,7 +335,7 @@ std::vector<Mutant> read_catalog_dir(const std::string &dir) {
         if (n.size() < 8 || n.substr(n.size() - 7) != ".ndjson") {
             continue;
         }
-        auto part = parse_ndjson(read_file(dir + "/" + n));
+        auto part = parse_ndjson(read_file_capped(dir + "/" + n, kMaxNdjsonBytes));
         all.insert(all.end(), part.begin(), part.end());
     }
     closedir(d);
@@ -291,6 +387,18 @@ std::string expand_origin(std::string token, const std::string &origin) {
     return token;
 }
 
+bool soname_ok(const std::string &soname) {
+    if (soname.empty() || soname.size() > 255 || soname == "." || soname == "..") {
+        return false;
+    }
+    for (unsigned char c : soname) {
+        if (!(std::isalnum(c) || c == '.' || c == '_' || c == '+' || c == '-')) {
+            return false;
+        }
+    }
+    return soname.find("..") == std::string::npos;
+}
+
 std::vector<std::string> split_colon(const std::string &s) {
     std::vector<std::string> out;
     std::string cur;
@@ -311,16 +419,16 @@ std::vector<std::string> split_colon(const std::string &s) {
 }
 
 template <typename Ehdr, typename Phdr, typename Dyn>
-static bool read_dynamic_needed(std::ifstream &in, const Ehdr &eh, std::vector<std::string> &needed,
-                                std::string &runpath, std::string &rpath) {
-    if (eh.e_phoff == 0 || eh.e_phnum == 0) {
+static bool read_dynamic_needed(std::ifstream &in, const Ehdr &eh, uint64_t filesz,
+                                std::vector<std::string> &needed, std::string &runpath,
+                                std::string &rpath) {
+    if (eh.e_phoff == 0 || eh.e_phnum == 0 || eh.e_phnum > kMaxPhnum ||
+        eh.e_phentsize != sizeof(Phdr)) {
         return false;
     }
-    in.seekg(static_cast<std::streamoff>(eh.e_phoff));
+    const uint64_t table_bytes = static_cast<uint64_t>(eh.e_phnum) * sizeof(Phdr);
     std::vector<Phdr> ph(eh.e_phnum);
-    in.read(reinterpret_cast<char *>(ph.data()),
-            static_cast<std::streamsize>(eh.e_phnum * sizeof(Phdr)));
-    if (!in) {
+    if (!read_at(in, static_cast<uint64_t>(eh.e_phoff), ph.data(), table_bytes, filesz)) {
         return false;
     }
     const Phdr *dynph = nullptr;
@@ -334,10 +442,12 @@ static bool read_dynamic_needed(std::ifstream &in, const Ehdr &eh, std::vector<s
         return false;
     }
     const std::size_t ndyn = static_cast<std::size_t>(dynph->p_filesz / sizeof(Dyn));
+    if (ndyn == 0 || ndyn > kMaxNdyn) {
+        return false;
+    }
+    const uint64_t dyn_bytes = static_cast<uint64_t>(ndyn) * sizeof(Dyn);
     std::vector<Dyn> dyn(ndyn);
-    in.seekg(static_cast<std::streamoff>(dynph->p_offset));
-    in.read(reinterpret_cast<char *>(dyn.data()), static_cast<std::streamsize>(dynph->p_filesz));
-    if (!in) {
+    if (!read_at(in, static_cast<uint64_t>(dynph->p_offset), dyn.data(), dyn_bytes, filesz)) {
         return false;
     }
 
@@ -353,39 +463,39 @@ static bool read_dynamic_needed(std::ifstream &in, const Ehdr &eh, std::vector<s
         } else if (d.d_tag == DT_STRSZ) {
             strsz = static_cast<uint64_t>(d.d_un.d_val);
         } else if (d.d_tag == DT_NEEDED) {
+            if (needed_offs.size() >= kMaxNeeded) {
+                return false;
+            }
             needed_offs.push_back(static_cast<uint64_t>(d.d_un.d_val));
-        } else if (d.d_tag == DT_RUNPATH) {
-            // resolved after we have strtab
-        } else if (d.d_tag == DT_RPATH) {
-            // resolved after we have strtab
         }
     }
-    if (strtab_vaddr == 0 || strsz == 0) {
+    if (strtab_vaddr == 0 || strsz == 0 || strsz > kMaxStrsz) {
         return false;
     }
 
     // Map virtual address of strtab to file offset via PT_LOAD.
     uint64_t strtab_off = 0;
+    uint64_t load_remain = 0;
     bool mapped = false;
     for (const Phdr &p : ph) {
         if (p.p_type != PT_LOAD) {
             continue;
         }
         const uint64_t vaddr = static_cast<uint64_t>(p.p_vaddr);
-        const uint64_t filesz = static_cast<uint64_t>(p.p_filesz);
-        if (strtab_vaddr >= vaddr && strtab_vaddr < vaddr + filesz) {
-            strtab_off = static_cast<uint64_t>(p.p_offset) + (strtab_vaddr - vaddr);
+        const uint64_t load_filesz = static_cast<uint64_t>(p.p_filesz);
+        if (strtab_vaddr >= vaddr && (strtab_vaddr - vaddr) < load_filesz) {
+            const uint64_t delta = strtab_vaddr - vaddr;
+            strtab_off = static_cast<uint64_t>(p.p_offset) + delta;
+            load_remain = load_filesz - delta;
             mapped = true;
             break;
         }
     }
-    if (!mapped) {
+    if (!mapped || strsz > load_remain || !range_ok(strtab_off, strsz, filesz)) {
         return false;
     }
     std::string strtab(static_cast<std::size_t>(strsz), '\0');
-    in.seekg(static_cast<std::streamoff>(strtab_off));
-    in.read(strtab.data(), static_cast<std::streamsize>(strsz));
-    if (!in) {
+    if (!read_at(in, strtab_off, strtab.data(), strsz, filesz)) {
         return false;
     }
 
@@ -393,7 +503,13 @@ static bool read_dynamic_needed(std::ifstream &in, const Ehdr &eh, std::vector<s
         if (off >= strtab.size()) {
             return {};
         }
-        return std::string(strtab.c_str() + off);
+        const char *start = strtab.c_str() + off;
+        const std::size_t maxn = strtab.size() - static_cast<std::size_t>(off);
+        std::size_t n = 0;
+        while (n < maxn && start[n] != '\0') {
+            ++n;
+        }
+        return std::string(start, n);
     };
     for (const Dyn &d : dyn) {
         if (d.d_tag == DT_NULL) {
@@ -407,7 +523,7 @@ static bool read_dynamic_needed(std::ifstream &in, const Ehdr &eh, std::vector<s
     }
     for (uint64_t off : needed_offs) {
         std::string n = at(off);
-        if (!n.empty()) {
+        if (soname_ok(n)) {
             needed.push_back(std::move(n));
         }
     }
@@ -416,6 +532,9 @@ static bool read_dynamic_needed(std::ifstream &in, const Ehdr &eh, std::vector<s
 
 static std::string resolve_needed(const std::string &soname, const std::string &origin,
                                   const std::string &runpath, const std::string &rpath) {
+    if (!soname_ok(soname)) {
+        return {};
+    }
     std::vector<std::string> dirs;
     dirs.push_back(origin);
     for (const std::string &tok : split_colon(runpath.empty() ? rpath : runpath)) {
@@ -451,22 +570,26 @@ std::vector<std::string> discover_linked_mutant_elfs(const std::string &binary) 
         ident[EI_MAG2] != ELFMAG2 || ident[EI_MAG3] != ELFMAG3) {
         return out;
     }
+    uint64_t filesz = 0;
+    if (!elf_file_size(in, filesz) || filesz < sizeof(Elf32_Ehdr)) {
+        return out;
+    }
     in.seekg(0);
     std::vector<std::string> needed;
     std::string runpath;
     std::string rpath;
     if (ident[EI_CLASS] == ELFCLASS64) {
         Elf64_Ehdr eh{};
-        in.read(reinterpret_cast<char *>(&eh), sizeof(eh));
-        if (!in || !read_dynamic_needed<Elf64_Ehdr, Elf64_Phdr, Elf64_Dyn>(in, eh, needed, runpath,
-                                                                           rpath)) {
+        if (filesz < sizeof(eh) || !read_at(in, 0, &eh, sizeof(eh), filesz) ||
+            !read_dynamic_needed<Elf64_Ehdr, Elf64_Phdr, Elf64_Dyn>(in, eh, filesz, needed, runpath,
+                                                                    rpath)) {
             return out;
         }
     } else if (ident[EI_CLASS] == ELFCLASS32) {
         Elf32_Ehdr eh{};
-        in.read(reinterpret_cast<char *>(&eh), sizeof(eh));
-        if (!in || !read_dynamic_needed<Elf32_Ehdr, Elf32_Phdr, Elf32_Dyn>(in, eh, needed, runpath,
-                                                                           rpath)) {
+        if (!read_at(in, 0, &eh, sizeof(eh), filesz) ||
+            !read_dynamic_needed<Elf32_Ehdr, Elf32_Phdr, Elf32_Dyn>(in, eh, filesz, needed, runpath,
+                                                                    rpath)) {
             return out;
         }
     } else {

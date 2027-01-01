@@ -1,7 +1,9 @@
 #!/bin/sh
 # Install mulation-bot from a GitHub Release tarball into PREFIX (default: $HOME/.local).
 #
-#   MULATION_VERSION=v0.0.6 sh -c 'curl -fsSL https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6/install.sh | sh'
+#   tmp=$(mktemp)
+#   curl -fsSL https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6/install.sh -o "$tmp"
+#   MULATION_VERSION=v0.0.6 sh "$tmp"
 #
 # Environment:
 #   MULATION_VERSION  Release tag (default: API latest, else embedded pin), e.g. v0.0.6
@@ -32,6 +34,31 @@ need_cmd() {
     command -v "$1" >/dev/null 2>&1 || fail "missing required command: $1"
 }
 
+allow_token() {
+    # $1 value, $2 label — GitHub owner/name/tag characters only
+    val=$1
+    label=$2
+    [ -n "$val" ] || fail "empty $label"
+    case "$val" in
+    *[!A-Za-z0-9._-]*) fail "invalid $label: $val" ;;
+    esac
+}
+
+allow_repo() {
+    case "$1" in
+    */*)
+        owner=${1%%/*}
+        name=${1#*/}
+        case "$name" in
+        */*) fail "invalid MULATION_REPO: $1" ;;
+        esac
+        allow_token "$owner" MULATION_REPO
+        allow_token "$name" MULATION_REPO
+        ;;
+    *) fail "invalid MULATION_REPO: $1 (want owner/name)" ;;
+    esac
+}
+
 case "$(uname -s)" in
 Linux) ;;
 *) fail "unsupported OS: $(uname -s) (Linux x86_64 only today)" ;;
@@ -47,6 +74,11 @@ need_cmd curl
 need_cmd tar
 need_cmd mkdir
 need_cmd cp
+need_cmd sha256sum
+need_cmd mktemp
+
+allow_repo "$REPO"
+[ -n "$PREFIX" ] || fail "empty PREFIX"
 
 if [ -z "$VERSION" ]; then
     VERSION=$(
@@ -59,8 +91,10 @@ if [ -z "$VERSION" ]; then
         echo "mulation install: GitHub API unavailable; falling back to ${VERSION}" >&2
     fi
 fi
+allow_token "$VERSION" MULATION_VERSION
 
 ver="${VERSION#v}"
+allow_token "$ver" MULATION_VERSION
 pkg="mulation-bot-${ver}-linux-${ARCH}"
 base="https://github.com/${REPO}/releases/download/${VERSION}"
 tarball="${base}/${pkg}.tar.gz"
@@ -71,19 +105,67 @@ trap 'rm -rf "$work"' EXIT
 
 echo "== mulation install: ${VERSION} -> ${PREFIX} =="
 gh_curl "$tarball" -o "$work/${pkg}.tar.gz"
+gh_curl "$sha_url" -o "$work/${pkg}.sha256" || fail "missing checksum ${pkg}.sha256"
+(
+    cd "$work"
+    sha256sum -c "${pkg}.sha256"
+) || fail "checksum mismatch for ${pkg}.tar.gz"
 
-if gh_curl "$sha_url" -o "$work/${pkg}.sha256" 2>/dev/null; then
-    (
-        cd "$work"
-        sha256sum -c "${pkg}.sha256"
-    )
-else
-    echo "note: no ${pkg}.sha256 on release; skipping checksum"
-fi
+# Reject absolute paths, parent segments, and symlink/hardlink members.
+tar -tzf "$work/${pkg}.tar.gz" >"$work/members"
+while IFS= read -r member; do
+    [ -n "$member" ] || continue
+    case "$member" in
+    /*) fail "unsafe path in tarball: $member" ;;
+    esac
+    case "/$member/" in
+    */../* | */./*) fail "unsafe path in tarball: $member" ;;
+    esac
+done <"$work/members"
 
-tar -C "$work" -xf "$work/${pkg}.tar.gz"
+safe_link_target() {
+    tgt=$1
+    case "$tgt" in
+    '' | /*) return 1 ;;
+    esac
+    case "/$tgt/" in
+    */../* | */./*) return 1 ;;
+    esac
+    case "$tgt" in
+    *[!A-Za-z0-9._+/-]*) return 1 ;;
+    esac
+    return 0
+}
+
+tar -tvzf "$work/${pkg}.tar.gz" >"$work/verbose"
+while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    kind=$(printf '%s' "$line" | cut -c1)
+    case "$kind" in
+    - | d) ;;
+    l)
+        tgt=${line##* -> }
+        safe_link_target "$tgt" || fail "unsafe symlink in tarball: $line"
+        ;;
+    *) fail "tarball contains unsupported member type '$kind'" ;;
+    esac
+done <"$work/verbose"
+
+tar -C "$work" --no-same-owner -xf "$work/${pkg}.tar.gz"
 stage="$work/$pkg"
 [ -d "$stage/bin" ] || fail "unexpected tarball layout (missing bin/)"
+
+if command -v find >/dev/null 2>&1; then
+    find "$stage" -type l >"$work/links"
+    while IFS= read -r link; do
+        [ -n "$link" ] || continue
+        tgt=$(readlink "$link")
+        safe_link_target "$tgt" || fail "unsafe extracted symlink: $link -> $tgt"
+    done <"$work/links"
+    if find "$stage" \( -type b -o -type c -o -type p -o -type s \) | grep -q .; then
+        fail "extracted tree contains special files"
+    fi
+fi
 
 mkdir -p "$PREFIX/bin" "$PREFIX/lib" "$PREFIX/include"
 cp -a "$stage/bin/." "$PREFIX/bin/"

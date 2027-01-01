@@ -130,10 +130,16 @@ mulation --allow-empty-coverage -- ./build/my_tests</code></pre>
       <section class="band">
         <h2>Install, instrument, gate</h2>
         <p class="support">
-          Linux x86_64 release + Clang/LLVM 18. One command installs to
+          Linux x86_64 release + Clang/LLVM 18–23+. One command installs to
           <code>$HOME/.local</code>; instrument the SUT once, flip mutants at runtime.
         </p>
-        <pre class="cmd"><code>curl -fsSL https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.6/install.sh | sh
+        <pre class="cmd"><code>sudo apt install clang llvm-dev
+tmp=$(mktemp)
+base=https://github.com/YanChao1999/mulation-bot/releases/download/v0.0.7
+curl -fsSL "$base/install.sh" -o "$tmp"
+curl -fsSL "$base/install.sh.sha256" -o "$tmp.sha256"
+echo "$(cut -d' ' -f1 "$tmp.sha256")  $tmp" | sha256sum -c -
+MULATION_VERSION=v0.0.7 sh "$tmp"
 export PATH="$HOME/.local/bin:$PATH"
 
 export MULATION_SKIP_PATHS=third_party/my_ut.h   # optional: custom UT headers
@@ -149,7 +155,7 @@ mulation_add_check(my_tests TEST_FILTER Adult.* JOBS 4)
         <p class="support">
           Prefer a tarball? Grab
           <a href="https://github.com/YanChao1999/mulation-bot/releases">Releases</a>
-          or pin <code>MULATION_VERSION=v0.0.6</code> when running the script.
+          or pin <code>MULATION_VERSION=v0.0.7</code> when running the script.
           Survived a mutant?
           <a href="https://github.com/YanChao1999/mulation-bot/blob/main/docs/weak-to-strong.md"
             >Weak → strong guide</a
@@ -209,7 +215,7 @@ mulation --git-diff --min-score 80 -j 4 -- ./build-native/zephyr/zephyr.exe</cod
       <section class="band limits">
         <h2>Honest limits</h2>
         <p class="support">
-          Clang/LLVM 18 on Linux today. Needs a rebuild with the pass plugin — not pure
+          Clang/LLVM 18–23+ on Linux. Needs a rebuild with the pass plugin — not pure
           DBI. Equivalent mutants can inflate “survived.” Empty coverage hitlogs fail
           closed (fix <code>atexit</code> / avoid bare <code>_exit</code>, or pass
           <code>--allow-empty-coverage</code>). Young tool; niche is a thin host-ELF

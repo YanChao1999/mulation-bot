@@ -1,5 +1,6 @@
 #include "mulation/mute_lines.hpp"
 
+#include "llvm/Config/llvm-config.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/IR/Function.h"
@@ -9,7 +10,15 @@
 #include "llvm/IR/PassManager.h"
 #include "llvm/Passes/OptimizationLevel.h"
 #include "llvm/Passes/PassBuilder.h"
+#if defined(__has_include)
+#if __has_include("llvm/Plugins/PassPlugin.h")
+#include "llvm/Plugins/PassPlugin.h"
+#else
 #include "llvm/Passes/PassPlugin.h"
+#endif
+#else
+#include "llvm/Passes/PassPlugin.h"
+#endif
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
@@ -676,7 +685,7 @@ class MulationInstrumentPass : public PassInfoMixin<MulationInstrumentPass> {
 } // namespace
 
 extern "C" LLVM_ATTRIBUTE_WEAK ::llvm::PassPluginLibraryInfo llvmGetPassPluginInfo() {
-    return {LLVM_PLUGIN_API_VERSION, "mulation", "0.0.6", [](PassBuilder &PB) {
+    return {LLVM_PLUGIN_API_VERSION, "mulation", "0.0.7", [](PassBuilder &PB) {
                 PB.registerPipelineStartEPCallback([](ModulePassManager &MPM, OptimizationLevel) {
                     MPM.addPass(MulationInstrumentPass());
                 });

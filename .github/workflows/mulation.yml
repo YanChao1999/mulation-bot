@@ -3,7 +3,7 @@
 # Consumer example:
 #   jobs:
 #     mulation:
-#       uses: YanChao1999/mulation-bot/.github/workflows/mulation.yml@v0.0.6
+#       uses: YanChao1999/mulation-bot/.github/workflows/mulation.yml@v0.0.7
 #       with:
 #         test-binary: ./build/my_tests
 #         min-score: "80"
@@ -47,10 +47,10 @@ on:
         required: false
         default: ""
       mulation-version:
-        description: Release tag to install (e.g. v0.0.6); empty = latest
+        description: Release tag to install (e.g. v0.0.7); empty = latest
         type: string
         required: false
-        default: "v0.0.6"
+        default: "v0.0.7"
       comment-survivors:
         description: Post PR review comments for survived mutants
         type: boolean
@@ -83,22 +83,23 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
-  security-events: write
 
 jobs:
   gate:
     name: mutation gate
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
-      - name: Install Clang 18 (host needs LLVM for the pass plugin)
+      - name: Install Clang (host needs LLVM matching the pass plugin)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y clang-18 llvm-18 jq
+          sudo apt-get install -y clang-18 llvm-18 llvm-18-dev jq
 
       - name: Install mulation from release
         env:
@@ -106,7 +107,23 @@ jobs:
           PREFIX: ${{ runner.temp }}/mulation-prefix
         run: |
           set -eu
-          curl -fsSL "https://github.com/YanChao1999/mulation-bot/releases/download/${MULATION_VERSION}/install.sh" | sh
+          if [ -z "${MULATION_VERSION}" ]; then
+            MULATION_VERSION=v0.0.7
+          fi
+          inst="${RUNNER_TEMP}/mulation-install.sh"
+          base="https://github.com/YanChao1999/mulation-bot/releases/download/${MULATION_VERSION}"
+          curl -fsSL "${base}/install.sh" -o "$inst"
+          if curl -fsSL "${base}/install.sh.sha256" -o "${inst}.sha256"; then
+            hash=$(awk '{print $1; exit}' "${inst}.sha256")
+            got=$(sha256sum "$inst" | awk '{print $1}')
+            test "$got" = "$hash"
+          elif [ "${MULATION_VERSION}" = "v0.0.6" ]; then
+            echo "ee828303de310bb92814ffa69791abdefc807be7cda9caaaacc30e26488e7b13  $inst" | sha256sum -c -
+          else
+            echo "missing install.sh.sha256 for ${MULATION_VERSION}" >&2
+            exit 1
+          fi
+          sh "$inst"
           echo "${PREFIX}/bin" >> "$GITHUB_PATH"
           echo "PATH=${PREFIX}/bin:$PATH" >> "$GITHUB_ENV"
           "${PREFIX}/bin/mulation" --help >/dev/null
@@ -114,15 +131,26 @@ jobs:
       - name: Resolve git-diff base
         id: base
         if: inputs.git-diff
+        env:
+          GIT_BASE_INPUT: ${{ inputs.git-base }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           set -eu
-          if [ -n "${{ inputs.git-base }}" ]; then
-            echo "ref=${{ inputs.git-base }}" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event_name }}" = "pull_request" ]; then
-            echo "ref=origin/${{ github.base_ref }}" >> "$GITHUB_OUTPUT"
+          if [ -n "${GIT_BASE_INPUT}" ]; then
+            ref=$GIT_BASE_INPUT
+          elif [ "${EVENT_NAME}" = "pull_request" ]; then
+            ref="origin/${BASE_REF}"
           else
-            echo "ref=HEAD~1" >> "$GITHUB_OUTPUT"
+            ref="HEAD~1"
           fi
+          case "$ref" in
+          *[!A-Za-z0-9._/~^-]*)
+            echo "invalid git-base: $ref" >&2
+            exit 2
+            ;;
+          esac
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
 
       - name: Run mulation
         id: run
@@ -136,23 +164,24 @@ jobs:
           MAX_SURVIVORS: ${{ inputs.max-survivors }}
         run: |
           set -eu
-          report="${{ runner.temp }}/mulation-report.json"
-          sarif="${{ runner.temp }}/mulation-report.sarif"
+          case "$MIN_SCORE" in *[!0-9]*|'') echo "min-score must be an integer" >&2; exit 2 ;; esac
+          case "$JOBS" in *[!0-9]*|'') echo "jobs must be an integer" >&2; exit 2 ;; esac
+          case "$MAX_SURVIVORS" in *[!0-9]*|'') echo "max-survivors must be an integer" >&2; exit 2 ;; esac
+          report="${RUNNER_TEMP}/mulation-report.json"
+          sarif="${RUNNER_TEMP}/mulation-report.sarif"
           echo "report=$report" >> "$GITHUB_OUTPUT"
           echo "sarif=$sarif" >> "$GITHUB_OUTPUT"
-          args="--min-score ${MIN_SCORE} --json-out ${report} --sarif-out ${sarif} -j ${JOBS}"
-          if [ "${MAX_SURVIVORS}" != "0" ] && [ -n "${MAX_SURVIVORS}" ]; then
-            args="${args} --max-survivors ${MAX_SURVIVORS}"
+          set -- --min-score "$MIN_SCORE" --json-out "$report" --sarif-out "$sarif" -j "$JOBS"
+          if [ "${MAX_SURVIVORS}" != "0" ]; then
+            set -- "$@" --max-survivors "$MAX_SURVIVORS"
           fi
           if [ "${GIT_DIFF}" = "true" ]; then
-            args="${args} --git-diff=${GIT_BASE}"
+            set -- "$@" --git-diff="$GIT_BASE"
           fi
           if [ -n "${TEST_CMD}" ]; then
-            # shellcheck disable=SC2086
-            mulation $args -- ${TEST_CMD}
+            mulation "$@" -- sh -c "$TEST_CMD"
           elif [ -n "${TEST_BIN}" ]; then
-            # shellcheck disable=SC2086
-            mulation $args "${TEST_BIN}"
+            mulation "$@" "$TEST_BIN"
           else
             echo "set test-binary or test-command" >&2
             exit 2
@@ -160,12 +189,39 @@ jobs:
 
       - name: Upload SARIF to Code Scanning
         if: always() && inputs.upload-sarif
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
         with:
           sarif_file: ${{ runner.temp }}/mulation-report.sarif
 
+      - name: Upload mutation report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mulation-report
+          path: ${{ runner.temp }}/mulation-report.json
+          if-no-files-found: ignore
+
+  comment:
+    name: comment survivors
+    needs: gate
+    if: always() && inputs.comment-survivors && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Download mutation report
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mulation-report
+          path: ${{ runner.temp }}
+
+      - name: Install jq
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y jq
+
       - name: Comment survived mutants on PR
-        if: always() && inputs.comment-survivors && github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.token || github.token }}
           MULATION_PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -179,8 +235,17 @@ jobs:
             echo "no report at $REPORT; skip comments"
             exit 0
           fi
-          curl -fsSL \
-            "https://github.com/YanChao1999/mulation-bot/releases/download/${MULATION_VERSION}/pr-comment-survivors.sh" \
-            -o /tmp/pr-comment-survivors.sh
-          chmod +x /tmp/pr-comment-survivors.sh
-          sh /tmp/pr-comment-survivors.sh "$REPORT"
+          script="${RUNNER_TEMP}/pr-comment-survivors.sh"
+          base="https://github.com/YanChao1999/mulation-bot/releases/download/${MULATION_VERSION}"
+          curl -fsSL "${base}/pr-comment-survivors.sh" -o "$script"
+          if curl -fsSL "${base}/pr-comment-survivors.sh.sha256" -o "${script}.sha256"; then
+            hash=$(awk '{print $1; exit}' "${script}.sha256")
+            got=$(sha256sum "$script" | awk '{print $1}')
+            test "$got" = "$hash"
+          elif [ "${MULATION_VERSION}" = "v0.0.6" ]; then
+            echo "f59e2b65250933d2ad9946edbf987de7cb6429de0ab7e5262ae93a4c3dcf039d  $script" | sha256sum -c -
+          else
+            echo "missing pr-comment-survivors.sh.sha256 for ${MULATION_VERSION}" >&2
+            exit 1
+          fi
+          sh "$script" "$REPORT"

@@ -4,7 +4,7 @@
 #include <sstream>
 
 #ifndef MULATION_VERSION
-#define MULATION_VERSION "0.0.6"
+#define MULATION_VERSION "0.0.7"
 #endif
 
 std::string usage_text(const char *argv0) {

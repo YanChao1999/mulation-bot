@@ -1,13 +1,22 @@
-LLVM_CONFIG ?= /usr/lib/llvm-18/bin/llvm-config
-CXX ?= clang++
-CC ?= clang
+# GNU Make sets builtin CXX=g++ / CC=cc; ?= does not override those defaults.
+# Set Clang defaults before llvm-config detection so the plugin matches the loader.
+ifeq ($(origin CXX),default)
+CXX := clang++
+endif
+ifeq ($(origin CC),default)
+CC := clang
+endif
+LLVM_CONFIG ?= $(shell sh scripts/detect-llvm.sh)
 BUILD ?= build
 PREFIX ?= /usr/local
 WARNFLAGS ?= -Wall -Wextra -Wpedantic
-VERSION ?= 0.0.6
+VERSION ?= 0.0.7
 VERSION_FLAGS := -DMULATION_VERSION=\"$(VERSION)\"
+LLVM_MAJOR := $(shell $(LLVM_CONFIG) --version 2>/dev/null | cut -d. -f1)
 
 PLUGIN := $(BUILD)/libmulation_plugin.so
+PLUGIN_VER := $(BUILD)/libmulation_plugin-$(LLVM_MAJOR).so
+PLUGIN_STAMP := $(BUILD)/mulation_plugin.llvmconfig
 RUNTIME := $(BUILD)/libmulation_runtime.a
 RUNNER := $(BUILD)/mulation-run
 MULATION := $(BUILD)/mulation
@@ -16,7 +25,7 @@ DOCTEST_EXAMPLE := $(BUILD)/doctest_compare_tests
 UNIT := $(BUILD)/mulation_unit_tests
 SELF := $(BUILD)/mulation_self_tests
 RUNTIME_TEST := $(BUILD)/runtime_test
-PLUGIN_CXX ?= clang++
+PLUGIN_CXX ?= $(CXX)
 LLVM_LIBDIR := $(shell $(LLVM_CONFIG) --libdir)
 LLVM_LIBS := $(shell $(LLVM_CONFIG) --libs)
 
@@ -40,17 +49,27 @@ SELF_TEST_SRC := tests/unit_main.cpp tests/catalog_test.cpp tests/diff_test.cpp 
 	tests/test_filter_test.cpp tests/mute_lines_test.cpp
 SELF_PLAIN_SRC := $(SELF_TEST_SRC)
 
-.PHONY: all example test lint tidy format format-check check clean install install-smoke package
+.PHONY: all example test lint tidy format format-check check clean install install-smoke package force
+
+force:
 
 all: $(PLUGIN) $(RUNTIME) $(RUNNER) $(MULATION)
 
 $(BUILD):
 	mkdir -p $(BUILD)
 
-$(PLUGIN): plugin/MulationPass.cpp include/mulation/mute_lines.hpp | $(BUILD)
+# Rewrite the stamp only when llvm-config / plugin compiler actually change.
+$(PLUGIN_STAMP): force | $(BUILD)
+	@printf '%s\n' '$(LLVM_CONFIG)|$(LLVM_MAJOR)|$(PLUGIN_CXX)' > $@.tmp
+	@if ! cmp -s $@.tmp $@; then mv $@.tmp $@; else rm -f $@.tmp; fi
+
+$(PLUGIN): plugin/MulationPass.cpp include/mulation/mute_lines.hpp $(PLUGIN_STAMP) | $(BUILD)
+	@test -n "$(LLVM_CONFIG)" || { echo "llvm-config not found (see scripts/detect-llvm.sh)"; exit 1; }
 	$(PLUGIN_CXX) -shared -fPIC $(PLUGIN_CXXFLAGS) -Iinclude $< -o $@ \
 		-L$(LLVM_LIBDIR) $(LLVM_LIBS) \
 		-Wl,-rpath,$(LLVM_LIBDIR)
+	@if [ -n "$(LLVM_MAJOR)" ]; then cp -f $@ $(PLUGIN_VER); \
+	  printf '%s\n' "$(LLVM_MAJOR)" > $(BUILD)/mulation_plugin.llvm; fi
 
 $(BUILD)/mulation_runtime.o: runtime/mulation_runtime.c include/mulation/mulation.h | $(BUILD)
 	$(CC) -std=c11 -c -O2 -fPIC $(WARNFLAGS) -Werror -Iinclude $< -o $@
@@ -202,7 +221,23 @@ install: all
 	install -m 0755 $(RUNNER) $(DESTDIR)$(PREFIX)/bin/mulation-run
 	ln -sfn mulation-run $(DESTDIR)$(PREFIX)/bin/mulation
 	install -m 0755 $(PLUGIN) $(DESTDIR)$(PREFIX)/lib/libmulation_plugin.so
+	@if [ -n "$(LLVM_MAJOR)" ]; then \
+	  if [ -f "$(PLUGIN_VER)" ]; then \
+	    install -m 0755 $(PLUGIN_VER) $(DESTDIR)$(PREFIX)/lib/libmulation_plugin-$(LLVM_MAJOR).so; \
+	  else \
+	    install -m 0755 $(PLUGIN) $(DESTDIR)$(PREFIX)/lib/libmulation_plugin-$(LLVM_MAJOR).so; \
+	  fi; \
+	  printf '%s\n' "$(LLVM_MAJOR)" > $(DESTDIR)$(PREFIX)/lib/mulation_plugin.llvm; \
+	elif [ -f "$(BUILD)/mulation_plugin.llvm" ]; then \
+	  install -m 0644 $(BUILD)/mulation_plugin.llvm $(DESTDIR)$(PREFIX)/lib/mulation_plugin.llvm; \
+	fi
 	install -m 0644 $(RUNTIME) $(DESTDIR)$(PREFIX)/lib/libmulation_runtime.a
 	install -m 0644 include/mulation/mulation.h $(DESTDIR)$(PREFIX)/include/mulation/mulation.h
+	install -m 0644 include/mulation/mute_lines.hpp $(DESTDIR)$(PREFIX)/include/mulation/mute_lines.hpp
 	install -d $(DESTDIR)$(PREFIX)/lib/cmake/Mulation
 	install -m 0644 cmake/Mulation.cmake $(DESTDIR)$(PREFIX)/lib/cmake/Mulation/Mulation.cmake
+	install -d $(DESTDIR)$(PREFIX)/share/mulation/plugin
+	install -m 0644 plugin/MulationPass.cpp $(DESTDIR)$(PREFIX)/share/mulation/plugin/MulationPass.cpp
+	install -m 0755 scripts/detect-llvm.sh $(DESTDIR)$(PREFIX)/share/mulation/detect-llvm.sh
+	install -m 0755 scripts/rebuild-plugin.sh $(DESTDIR)$(PREFIX)/share/mulation/rebuild-plugin.sh
+	install -m 0755 scripts/pr-comment-survivors.sh $(DESTDIR)$(PREFIX)/share/mulation/pr-comment-survivors.sh

@@ -3,7 +3,7 @@ name: mulation
 description: >-
   Wire and run mulation-bot mutation gates on host ELF unit suites (gtest, CTest,
   doctest, Zephyr ZTEST, custom). Use when adding a mutation CI gate, interpreting
-  survivors, instrumenting a SUT with Clang/LLVM 18, or debugging empty hitlogs /
+  survivors, instrumenting a SUT with Clang/LLVM 18–23+, or debugging empty hitlogs /
   shared-library mutant discovery.
 ---
 
@@ -78,10 +78,10 @@ Default: **fail closed** if the coverage run is green but `MULATION_HITLOG` is e
 ## Build this repo
 
 ```bash
-sudo apt install clang-18 llvm-18-dev make
-export LLVM_CONFIG=/usr/lib/llvm-18/bin/llvm-config
-make -j$(nproc) CXX=clang++-18 CC=clang-18 PLUGIN_CXX=clang++-18
-make test CXX=clang++-18 CC=clang-18 PLUGIN_CXX=clang++-18
+sudo apt install clang llvm-dev make   # Clang/LLVM 18+ ; plugin ABI must match host clang
+# optional pin: export LLVM_CONFIG=/usr/lib/llvm-18/bin/llvm-config
+make -j$(nproc) CXX=clang++ CC=clang
+make test CXX=clang++ CC=clang
 ```
 
 `llvm-config --libs` must resolve (Ubuntu: `-lLLVM-18`).

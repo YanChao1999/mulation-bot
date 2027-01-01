@@ -31,6 +31,61 @@ REPO=${MULATION_REPO:-}
 PR=${MULATION_PR_NUMBER:-}
 HEAD_SHA=
 
+case "$MAX" in
+'' | *[!0-9]*)
+    echo "MULATION_MAX_COMMENTS must be a non-negative integer" >&2
+    exit 1
+    ;;
+esac
+if [ -n "$PR" ]; then
+    case "$PR" in
+    *[!0-9]*)
+        echo "MULATION_PR_NUMBER must be numeric" >&2
+        exit 1
+        ;;
+    esac
+fi
+if [ -n "$REPO" ]; then
+    case "$REPO" in
+    */*)
+        owner=${REPO%%/*}
+        name=${REPO#*/}
+        case "$owner$name" in
+        *[!A-Za-z0-9._-]* | '')
+            echo "MULATION_REPO must be owner/name" >&2
+            exit 1
+            ;;
+        esac
+        case "$name" in
+        */*)
+            echo "MULATION_REPO must be owner/name" >&2
+            exit 1
+            ;;
+        esac
+        ;;
+    *)
+        echo "MULATION_REPO must be owner/name" >&2
+        exit 1
+        ;;
+    esac
+fi
+
+# Strip Markdown/control characters from report fields before they enter a comment.
+sanitize_text() {
+    printf '%s' "$1" | tr -cd 'A-Za-z0-9._+,;: /<>=!&|~*^%()[]{}?@#-' | cut -c1-200
+}
+
+safe_relpath() {
+    rel=$1
+    case "$rel" in
+    '' | /* | *..*) return 1 ;;
+    esac
+    case "$rel" in
+    *[!A-Za-z0-9._+/-]*) return 1 ;;
+    esac
+    printf '%s\n' "$rel"
+}
+
 if [ "$DRY" != "1" ]; then
     command -v gh >/dev/null || {
         echo "gh required (or set MULATION_DRY_RUN=1)" >&2
@@ -82,6 +137,12 @@ jq -r '
 count=0
 while IFS="$(printf '\t')" read -r file line kinds ops; do
     [ -n "$file" ] || continue
+    case "$line" in
+    '' | *[!0-9]*)
+        echo "skip (non-numeric line): $file"
+        continue
+        ;;
+    esac
     count=$((count + 1))
     if [ "$count" -gt "$MAX" ]; then
         echo "hit MULATION_MAX_COMMENTS=${MAX}; stopping"
@@ -96,6 +157,12 @@ while IFS="$(printf '\t')" read -r file line kinds ops; do
         rel=$(printf '%s' "$file" | sed -e 's|.*/mulation-bot/||' -e 's|^/||')
         ;;
     esac
+    rel=$(safe_relpath "$rel") || {
+        echo "skip (unsafe path): $file"
+        continue
+    }
+    kinds=$(sanitize_text "$kinds")
+    ops=$(sanitize_text "$ops")
 
     body=$(
         cat <<EOF
